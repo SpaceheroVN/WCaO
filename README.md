@@ -1,14 +1,14 @@
 *Read this in other languages: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.2 - TUI <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_TUI.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
 
-![Version](https://img.shields.io/badge/version-v6.3.2_TUI-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
+![Version](https://img.shields.io/badge/version-v6.3.2-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
 
 Open-source, zero-dependency Windows maintenance and optimization toolkit featuring a next-generation **Terminal User Interface (TUI)**. Version **v6.3.2** represents a massive leap forward from legacy command-line scripts, delivering full native mouse interaction, a modern dual-pane console layout, and real-time live activity logging.
 
 ---
 
-## 🌟 Highlights of the v6.3.2 TUI Breakthrough
+## 🌟 Highlights of the v6.3.2 Breakthrough
 
 * **Full Native Mouse Navigation:** Point, click, hover buttons, scroll lists, and drag the log scrollbar natively inside your Windows Console or Windows Terminal without relying on keyboard-only inputs.
 * **Dual-Pane Modern Console:**
@@ -28,7 +28,7 @@ The author is **NOT responsible** for any data loss, system instability, or unin
 
 ## ⚙️ Features & Module Architecture
 
-The TUI Toolkit organizes all maintenance utilities into 9 primary operational groups:
+WCaO organizes all maintenance utilities into 7 primary operational groups:
 
 ### 1. Quick Cleanup
 *Safe for regular maintenance. Runs without requiring Administrator rights.*
@@ -67,7 +67,6 @@ The TUI Toolkit organizes all maintenance utilities into 9 primary operational g
 ### 5. System Utilities
 * **System & License Info:** Inspect hardware specifications (OS, CPU, RAM, GPU, Storage) and query BIOS/UEFI OEM product keys.
 * **Kill Frozen Tasks:** Instant force-termination of unresponsive "Not Responding" application processes.
-* **RAM Management:** Interactive control hub linking to background RAM optimization services.
 * **Restart Windows Explorer:** Cleanly restart `explorer.exe` to resolve taskbar or shell freezes.
 * **Network & Wi-Fi Center:** Reset TCP/IP stack, Winsock catalog, release/renew IP, and diagnose connection health.
 * **Turn Off Screen:** Immediately trigger display sleep mode or generate a one-click Desktop shortcut.
@@ -80,13 +79,13 @@ The TUI Toolkit organizes all maintenance utilities into 9 primary operational g
 ### 7. Toolkit Options
 * **Expert Mode Toggle:** Safeguard switch to show or hide sensitive/deep system modifications.
 * **Language Switcher:** Instant switch between English and Vietnamese.
-* **Export Action Report:** Save timestamped action logs to `%LocalAppData%\WCaO\Log_*.txt`.
+* **Export Action Report:** Save timestamped action logs (`WCaO_Log_*.txt`); session logs (`Actions.wcao`) and rename undo history (`Rename.undo`) are stored directly in `%LOCALAPPDATA%\WCaO\`.
 
 ---
 
 ## 🛠 How to Use
 
-1. **Download:** Get the latest [`WCaO_TUI.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_TUI.bat) script file.
+1. **Download:** Get the latest [`WCaO.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat) script file.
 2. **Launch:** 
    * Double-click to launch (automatically routes into Windows Terminal if installed).
    * For full access to all deep-system cleanup functions, right-click and choose **Run as administrator**.

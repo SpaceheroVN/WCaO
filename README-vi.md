@@ -1,14 +1,14 @@
 *Đọc tài liệu bằng ngôn ngữ khác: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.2 - Phiên bản TUI (WCaO) <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_TUI.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Tải về bản mới nhất" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Tải về bản mới nhất" width="85"></a>
 
-![Phiên bản](https://img.shields.io/badge/version-v6.3.2_TUI-blue?style=plastic) ![Nền tảng](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Giao diện](https://img.shields.io/badge/interface-TUI_%C4%90i%E1%BB%81u_khi%E1%BB%83n_chu%E1%BB%99t-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Ngôn ngữ](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![Giấy phép](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Quyền hạn](https://img.shields.io/badge/requires_Admin-T%C3%B9y_ch%E1%BB%8Dn-yellow?style=plastic&logo=powershell&logoColor=white) ![Trạng thái](https://img.shields.io/badge/status-Ho%E1%BA%A1t_%C4%91%E1%BB%99ng-success?style=plastic&logo=rocket&logoColor=white)
+![Phiên bản](https://img.shields.io/badge/version-v6.3.2-blue?style=plastic) ![Nền tảng](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Giao diện](https://img.shields.io/badge/interface-TUI_%C4%90i%E1%BB%81u_khi%E1%BB%83n_chu%E1%BB%99t-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Ngôn ngữ](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![Giấy phép](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Quyền hạn](https://img.shields.io/badge/requires_Admin-T%C3%B9y_ch%E1%BB%8Dn-yellow?style=plastic&logo=powershell&logoColor=white) ![Trạng thái](https://img.shields.io/badge/status-Ho%E1%BA%A1t_%C4%91%E1%BB%99ng-success?style=plastic&logo=rocket&logoColor=white)
 
 Bộ công cụ mã nguồn mở tối ưu và bảo trì hệ thống Windows toàn diện, không cần cài đặt bất kỳ thành phần ngoài nào, được trang bị giao diện **Terminal User Interface (TUI)** thế hệ mới. Phiên bản **v6.3.2** là bước nhảy vọt toàn diện so với các tệp lệnh dòng lệnh truyền thống: hỗ trợ tương tác chuột tự nhiên, bảng điều khiển hai cột trực quan và luồng nhật ký theo dõi thời gian thực.
 
 ---
 
-## 🌟 Những Điểm Đột Phá Trên Phiên Bản TUI v6.3.2
+## 🌟 Những Điểm Đột Phá Trên Phiên Bản v6.3.2
 
 * **Tương tác chuột tự nhiên:** Di chuyển con trỏ, nhấp chọn danh mục, nhấp vào các nút trạng thái `[ BẬT ]` / `[ TẮT ]` / `[ CÓ ]` / `[ KHÔNG ]`, cuộn chuột và kéo thanh cuộn nhật ký trực tiếp trong cửa sổ dòng lệnh hoặc Windows Terminal mà không bị giới hạn chỉ dùng bàn phím.
 * **Bảng điều khiển hai cột chuyên nghiệp:**
@@ -28,7 +28,7 @@ Tác giả **KHÔNG chịu trách nhiệm** cho bất kỳ rủi ro mất mát d
 
 ## ⚙️ Cấu Trúc Các Nhóm Chức Năng
 
-Bộ công cụ TUI gom nhóm tất cả tiện ích hệ thống vào 9 danh mục trực quan:
+Bộ công cụ WCaO gom nhóm tất cả tiện ích hệ thống vào 7 danh mục trực quan:
 
 ### 1. Dọn Dẹp Nhanh
 *Phù hợp cho nhu cầu dọn rác định kỳ hàng tuần. Hoạt động an toàn ngay cả khi không có quyền Quản trị viên.*
@@ -67,7 +67,6 @@ Bộ công cụ TUI gom nhóm tất cả tiện ích hệ thống vào 9 danh m�
 ### 5. Tiện Ích Hệ Thống
 * **Thông tin phần cứng và bản quyền:** Tra cứu chi tiết cấu hình gồm hệ điều hành, vi xử lý, bộ nhớ RAM, card đồ họa, ổ lưu trữ và truy vấn khóa bản quyền gốc trong phần sụn BIOS/UEFI.
 * **Đóng ứng dụng bị treo:** Tắt nhanh tức thì các tiến trình đang ở trạng thái ngừng phản hồi.
-* **Trung tâm quản lý RAM:** Khu vực trung tâm điều khiển và quản lý tiến trình tối ưu RAM chạy nền.
 * **Khởi động lại Windows Explorer:** Nạp lại tiến trình `explorer.exe` nhanh chóng để khắc phục lỗi đơ thanh tác vụ hoặc màn hình đen.
 * **Trung tâm mạng và Wi-Fi:** Đặt lại danh mục Winsock, giao thức TCP/IP, làm mới địa chỉ IP và chẩn đoán kết nối mạng.
 * **Tắt màn hình nhanh:** Đưa màn hình vào chế độ nghỉ ngay lập tức hoặc tạo lối tắt tiện lợi ngoài màn hình chính.
@@ -80,13 +79,13 @@ Bộ công cụ TUI gom nhóm tất cả tiện ích hệ thống vào 9 danh m�
 ### 7. Cài Đặt Bộ Công Cụ
 * **Chế độ Chuyên gia:** Công tắc khóa hoặc mở an toàn các tính năng can thiệp hệ thống chuyên sâu.
 * **Chuyển đổi ngôn ngữ:** Đổi linh hoạt giữa Tiếng Việt và Tiếng Anh tức thì.
-* **Trích xuất báo cáo:** Lưu toàn bộ bản ghi lịch sử hoạt động ra tệp nhật ký trong thư mục dữ liệu ứng dụng.
+* **Trích xuất báo cáo:** Lưu bản ghi lịch sử hoạt động (`WCaO_Log_*.txt`); nhật ký phiên (`Actions.wcao`) và lịch sử hoàn tác đổi tên (`Rename.undo`) được lưu trực tiếp trong `%LOCALAPPDATA%\WCaO\`.
 
 ---
 
 ## 🛠 Hướng Dẫn Sử Dụng
 
-1. **Tải về:** Tải tệp [`WCaO_TUI.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_TUI.bat) mới nhất về máy tính.
+1. **Tải về:** Tải tệp [`WCaO.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat) mới nhất về máy tính.
 2. **Khởi chạy:** 
    * Nhấp đúp chuột để mở (tự động chuyển tiếp vào Windows Terminal nếu đã cài đặt).
    * Khuyến khích nhấp chuột phải và chọn **Run as administrator** để sử dụng trọn vẹn mọi tính năng dọn dẹp chuyên sâu.

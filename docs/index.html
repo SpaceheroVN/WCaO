@@ -62,8 +62,42 @@
       box-sizing: border-box;
     }
 
+    a,
+    button,
+    summary,
+    .feature-card,
+    .acc-header,
+    .tui-menu-item,
+    .tui-clickable-text {
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    a:focus:not(:focus-visible),
+    button:focus:not(:focus-visible),
+    summary:focus:not(:focus-visible),
+    [tabindex]:focus:not(:focus-visible),
+    a:active,
+    button:active,
+    summary:active {
+      outline: none;
+    }
+
+    .nav-links a:focus,
+    .nav-links a:active,
+    .tui-top-btn:focus,
+    .tui-top-btn:active,
+    .tui-clickable-text:focus,
+    .tui-clickable-text:active,
+    .tui-back-button:focus,
+    .tui-back-button:active,
+    .tab-btn:focus,
+    .tab-btn:active {
+      outline: none;
+      box-shadow: none;
+      text-shadow: none;
+    }
+
     html {
-      scroll-behavior: smooth;
       overflow-x: hidden;
     }
 
@@ -92,6 +126,7 @@
       pointer-events: none;
       z-index: 0;
       opacity: .35;
+      transform: translateZ(0);
     }
 
     .lang-vi .en {
@@ -121,6 +156,7 @@
       pointer-events: none;
       z-index: 0;
       opacity: .5;
+      transform: translateZ(0);
     }
 
     nav {
@@ -134,10 +170,12 @@
       justify-content: space-between;
       padding: 14px 48px;
       background: rgba(9, 9, 11, .88);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       box-shadow: 0 1px 16px rgba(0, 0, 0, .6);
+      transform: translateZ(0);
+      will-change: transform;
       transition: padding .3s var(--ease-out);
     }
 
@@ -297,13 +335,6 @@
       box-sizing: border-box;
       white-space: nowrap;
       text-align: center;
-    }
-
-    .nav-dl:hover {
-      background: #34d399;
-      color: #09090b;
-      box-shadow: 0 4px 18px rgba(52, 211, 153, 0.35);
-      transform: translateY(-1px);
     }
 
     .nav-dl:hover {
@@ -1122,25 +1153,6 @@
       flex-direction: column;
       overflow: hidden;
       box-sizing: border-box;
-    }
-
-    .tui-clear-log-btn {
-      background: transparent;
-      border: none;
-      color: #94a3b8;
-      font-family: inherit;
-      font-size: 11px;
-      cursor: pointer;
-      margin-left: auto;
-      margin-right: 6px;
-      padding: 1px 4px;
-      border-radius: 2px;
-      transition: all .15s;
-    }
-
-    .tui-clear-log-btn:hover {
-      color: #ffffff;
-      background: #252833;
     }
 
     .tui-log-inner {
@@ -2347,6 +2359,7 @@
       inset: 0;
       pointer-events: none;
       z-index: 3;
+      transform: translateZ(0);
       background: repeating-linear-gradient(to bottom,
           transparent 0px,
           transparent 3px,
@@ -2554,57 +2567,6 @@
       }
     }
 
-    @keyframes uiFlash {
-      0% {
-        box-shadow: 0 0 30px var(--flash-color, var(--green2)), inset 0 0 20px var(--flash-color, var(--green2));
-        transform: scale(0.96);
-      }
-
-      50% {
-        box-shadow: 0 0 10px var(--flash-color, var(--green2)), inset 0 0 5px var(--flash-color, var(--green2));
-        transform: scale(1.02);
-      }
-
-      100% {
-        box-shadow: none;
-        transform: scale(1);
-      }
-    }
-
-    .click-flash {
-      animation: uiFlash 0.35s ease-out;
-    }
-
-    .t-line.typewriter-fx {
-      overflow: hidden;
-      white-space: nowrap;
-      border-right: 2px solid var(--cyan2);
-      animation: typing 1.5s steps(40, end), blink-caret 0.75s step-end infinite;
-      width: fit-content;
-    }
-
-    @keyframes typing {
-      from {
-        max-width: 0
-      }
-
-      to {
-        max-width: 100%
-      }
-    }
-
-    @keyframes blink-caret {
-
-      from,
-      to {
-        border-color: transparent
-      }
-
-      50% {
-        border-color: var(--cyan2)
-      }
-    }
-
     details.guide .guide-steps,
     details.guide .guide-note {
       max-height: 0;
@@ -2721,8 +2683,8 @@
       bottom: 0;
       z-index: 199;
       background: rgba(9, 9, 11, .97);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       opacity: 0;
       pointer-events: none;
       transition: opacity .35s var(--ease-out);
@@ -2732,6 +2694,8 @@
     .mobile-menu.open {
       opacity: 1;
       pointer-events: auto;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
     }
 
     .mobile-menu ul {
@@ -2804,79 +2768,6 @@
 
     .tab-pane:nth-child(9) {
       --theme-color: var(--green2);
-    }
-
-    .tab-btn:nth-child(1) {
-      --flash-color: var(--green2);
-    }
-
-    .tab-btn:nth-child(2) {
-      --flash-color: var(--red2);
-    }
-
-    .tab-btn:nth-child(3) {
-      --flash-color: var(--cyan2);
-    }
-
-    .tab-btn:nth-child(4) {
-      --flash-color: var(--purple2);
-    }
-
-    .tab-btn:nth-child(5) {
-      --flash-color: var(--blue2);
-    }
-
-    .tab-btn:nth-child(6) {
-      --flash-color: var(--yellow2);
-    }
-
-    .tab-btn:nth-child(7) {
-      --flash-color: var(--orange2);
-    }
-
-    .tab-btn:nth-child(8) {
-      --flash-color: var(--red2);
-    }
-
-    .tab-btn:nth-child(9) {
-      --flash-color: var(--green2);
-    }
-
-    .feature-card:nth-child(1),
-    .req-card:nth-child(2) {
-      --flash-color: var(--green2);
-    }
-
-    .feature-card:nth-child(2),
-    .feature-card:nth-child(8),
-    .req-card:nth-child(4) {
-      --flash-color: var(--red2);
-    }
-
-    .feature-card:nth-child(3) {
-      --flash-color: var(--cyan2);
-    }
-
-    .feature-card:nth-child(4) {
-      --flash-color: var(--purple2);
-    }
-
-    .feature-card:nth-child(5),
-    .req-card:nth-child(1) {
-      --flash-color: var(--blue2);
-    }
-
-    .feature-card:nth-child(6),
-    .req-card:nth-child(3) {
-      --flash-color: var(--yellow2);
-    }
-
-    .feature-card:nth-child(7) {
-      --flash-color: var(--orange2);
-    }
-
-    .feature-card:nth-child(9) {
-      --flash-color: var(--green2);
     }
 
     @media (max-width: 900px) {
@@ -3132,816 +3023,6 @@
       padding: 2px;
       animation: borderGlow 2.4s infinite ease-in-out;
     }
-
-    /* WCaO RAM Section */
-    .ram-section {
-      position: relative;
-      z-index: 1;
-      max-width: 1200px;
-      margin: 90px auto;
-      padding: 0 24px;
-    }
-
-    .ram-card {
-      background: linear-gradient(135deg, rgba(20, 22, 28, 0.95), rgba(28, 30, 38, 0.88));
-      border: 1px solid rgba(0, 210, 255, 0.35);
-      border-radius: 14px;
-      padding: 44px;
-      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75), 0 0 40px rgba(0, 210, 255, 0.12);
-      display: grid;
-      grid-template-columns: 1.15fr 1fr;
-      gap: 40px;
-      align-items: center;
-    }
-
-    @media (max-width: 950px) {
-      .ram-card {
-        grid-template-columns: 1fr;
-        padding: 28px;
-      }
-    }
-
-    .ram-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-family: var(--font-sans);
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.5px;
-      color: #00d2ff;
-      background: rgba(0, 210, 255, 0.1);
-      border: 1px solid rgba(0, 210, 255, 0.35);
-      padding: 6px 14px;
-      border-radius: 20px;
-      margin-bottom: 16px;
-    }
-
-    .ram-title {
-      font-family: var(--font-heading);
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      line-height: 1.25;
-      color: #ffffff;
-      margin-bottom: 14px;
-    }
-
-    .ram-title span {
-      color: #00d2ff;
-      text-shadow: 0 0 24px rgba(0, 210, 255, 0.5);
-    }
-
-    .ram-desc {
-      color: var(--muted);
-      font-size: 14.5px;
-      line-height: 1.7;
-      margin-bottom: 24px;
-    }
-
-    .ram-pillars {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-      margin-bottom: 28px;
-    }
-
-    @media (max-width: 600px) {
-      .ram-pillars {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .ram-pill {
-      background: rgba(10, 12, 16, 0.55);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
-      transition: all 0.3s;
-    }
-
-    .ram-pill:hover {
-      border-color: #00d2ff;
-      transform: translateY(-2px);
-    }
-
-    .ram-pill-title {
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 600;
-      color: #00d2ff;
-      margin-bottom: 6px;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .ram-pill-desc {
-      font-size: 11.5px;
-      color: var(--muted);
-      line-height: 1.5;
-    }
-
-    .ram-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
-
-    .ram-actions .btn-primary {
-      min-width: 310px;
-      justify-content: center;
-      text-align: center;
-      white-space: nowrap;
-      box-sizing: border-box;
-    }
-
-    .ram-actions .btn-secondary {
-      min-width: 170px;
-      justify-content: center;
-      text-align: center;
-      white-space: nowrap;
-      box-sizing: border-box;
-    }
-
-    .btn-ram-dl {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      background: #00d2ff;
-      color: #09090b;
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      padding: 13px 24px;
-      text-decoration: none;
-      border-radius: 4px;
-      transition: all 0.3s;
-      box-shadow: 0 4px 20px rgba(0, 210, 255, 0.3);
-    }
-
-    .btn-ram-dl:hover {
-      background: #38e1ff;
-      transform: translateY(-2px);
-      box-shadow: 0 8px 30px rgba(0, 210, 255, 0.5);
-    }
-
-    .btn-ram-sec {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      background: #18191f;
-      color: #e4e4e7;
-      border: 1px solid #2d3039;
-      font-family: var(--font-sans);
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      padding: 13px 22px;
-      text-decoration: none;
-      border-radius: 4px;
-      transition: all 0.3s;
-    }
-
-    .btn-ram-sec:hover {
-      border-color: #00d2ff;
-      color: #00d2ff;
-    }
-
-    /* ========================================================================= */
-    /* WCaO RAM SIMULATOR                                                        */
-    /* ========================================================================= */
-    .ram-gui-mockup {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      margin: 0 auto;
-      max-width: 440px;
-      width: 100%;
-    }
-
-    .ram-app-window {
-      background: #181a1f;
-      border: 1px solid #2d313b;
-      border-radius: 8px;
-      overflow: hidden;
-      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.9), 0 0 35px rgba(0, 210, 255, 0.08);
-      font-family: 'Segoe UI', Tahoma, -apple-system, sans-serif;
-      color: #e4e4e7;
-      display: flex;
-      flex-direction: column;
-      user-select: none;
-      width: 100%;
-      max-width: 440px;
-      box-sizing: border-box;
-    }
-
-    .ram-app-titlebar {
-      background: #131519;
-      padding: 6px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid #232730;
-      height: 34px;
-      box-sizing: border-box;
-    }
-
-    .ram-app-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 500;
-    }
-
-    .ram-app-icon {
-      display: flex;
-      align-items: center;
-    }
-
-    .ram-app-controls {
-      display: flex;
-      align-items: center;
-    }
-
-    .ram-app-ctrl-btn {
-      background: transparent;
-      border: none;
-      color: #94a3b8;
-      width: 32px;
-      height: 22px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 13px;
-      cursor: pointer;
-      transition: all .15s;
-    }
-
-    .ram-app-ctrl-btn:hover {
-      background: rgba(255, 255, 255, 0.08);
-      color: #ffffff;
-    }
-
-    .ram-app-ctrl-btn.close:hover {
-      background: #e81123;
-      color: #ffffff;
-    }
-
-    .ram-app-tabs {
-      display: flex;
-      background: #111317;
-      border-bottom: 1px solid #232730;
-      height: 36px;
-      box-sizing: border-box;
-    }
-
-    .ram-app-tab {
-      flex: 1;
-      text-align: center;
-      line-height: 36px;
-      height: 36px;
-      font-size: 12.5px;
-      color: #9ca3af;
-      cursor: pointer;
-      user-select: none;
-      transition: color 0.15s;
-      font-weight: 500;
-      position: relative;
-    }
-
-    .ram-app-tab:hover {
-      color: #ffffff;
-    }
-
-    .ram-app-tab.active {
-      color: #00bcd4;
-      font-weight: 600;
-    }
-
-    .ram-app-tab.active::after {
-      content: '';
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      height: 2.5px;
-      background: #00bcd4;
-    }
-
-    .ram-app-viewport {
-      height: 440px;
-      max-height: 440px;
-      min-height: 440px;
-      overflow: hidden;
-      background: #181a1f;
-      display: flex;
-      flex-direction: column;
-      position: relative;
-      box-sizing: border-box;
-    }
-
-    .ram-app-page {
-      display: none;
-      flex-direction: column;
-      height: 100%;
-      width: 100%;
-      overflow: hidden;
-      box-sizing: border-box;
-      flex: 1 1 0;
-      min-height: 0;
-    }
-
-    .ram-app-page.active {
-      display: flex;
-    }
-
-    /* Tab: Chung (General) */
-    #ram-page-general {
-      padding: 12px 14px;
-      justify-content: space-between;
-      overflow: hidden;
-    }
-
-    .ram-cards-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    /* Scrollable Tab Views */
-    .ram-page-scrollable {
-      flex: 1 1 0;
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
-      padding: 12px 14px 6px;
-      display: flex;
-      flex-direction: column;
-      box-sizing: border-box;
-      scrollbar-width: thin;
-      scrollbar-color: #2d313b #131519;
-    }
-
-    .ram-page-scrollable::-webkit-scrollbar {
-      width: 5px;
-    }
-
-    .ram-page-scrollable::-webkit-scrollbar-track {
-      background: #131519;
-    }
-
-    .ram-page-scrollable::-webkit-scrollbar-thumb {
-      background: #2d313b;
-      border-radius: 3px;
-    }
-
-    .ram-page-scrollable::-webkit-scrollbar-thumb:hover {
-      background: #4b5569;
-    }
-
-    /* Memory Metric Cards */
-    .ram-metric-card {
-      background: #131519;
-      border: 1px solid #232730;
-      border-radius: 6px;
-      padding: 11px 14px;
-      margin-bottom: 11px;
-    }
-
-    .ram-metric-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-    }
-
-    .ram-metric-title {
-      color: #00bcd4;
-      font-weight: 600;
-      font-size: 13px;
-      padding-top: 1px;
-    }
-
-    .ram-metric-right-col {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 2px;
-      text-align: right;
-    }
-
-    .ram-metric-val {
-      color: #ffffff;
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-    }
-
-    .ram-metric-subline {
-      font-size: 11.5px;
-      color: #9ca3af;
-      line-height: 1.35;
-    }
-
-    .ram-progress-track {
-      height: 7px;
-      background: #1c1f26;
-      border-radius: 3.5px;
-      overflow: hidden;
-      margin-top: 10px;
-    }
-
-    .ram-progress-fill {
-      height: 100%;
-      border-radius: 3.5px;
-      background: #10B981;
-      transition: width 0.35s ease, background 0.35s ease;
-    }
-
-    .ram-status-banner {
-      font-size: 12px;
-      color: #10b981;
-      margin: 8px 0;
-      text-align: center;
-      font-weight: 600;
-      min-height: 16px;
-    }
-
-    .ram-app-clean-btn {
-      width: 100%;
-      height: 40px;
-      background: #0090d8;
-      color: #ffffff;
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      padding: 0;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      transition: background 0.15s, transform 0.1s;
-      text-transform: uppercase;
-      box-shadow: 0 4px 14px rgba(0, 144, 216, 0.35);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin-top: 6px;
-    }
-
-    .ram-app-clean-btn:hover {
-      background: #00a2ed;
-      box-shadow: 0 6px 18px rgba(0, 144, 216, 0.5);
-    }
-
-    .ram-app-clean-btn:active {
-      background: #007bb8;
-      transform: translateY(1px);
-    }
-
-    /* Form Controls */
-    .ram-field-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-      font-size: 12px;
-    }
-
-    .ram-field-label {
-      color: #d1d5db;
-      font-size: 12px;
-    }
-
-    .ram-field-label.text-warn {
-      color: #f97316 !important;
-      font-weight: 600;
-    }
-
-    .ram-field-label.text-danger {
-      color: #ef4444 !important;
-      font-weight: 600;
-    }
-
-    .ram-field-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      margin-bottom: 12px;
-    }
-
-    .ram-subheading {
-      color: #ffffff;
-      font-size: 12px;
-      font-weight: 700;
-      margin: 14px 0 8px 0;
-    }
-
-    .ram-group-box {
-      background: #131519;
-      border: 1px solid #232730;
-      border-radius: 6px;
-      padding: 10px 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 12px;
-    }
-
-    /* Radio Controls */
-    .ram-radio-group {
-      display: flex;
-      gap: 12px;
-    }
-
-    .ram-radio {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      font-size: 12px;
-      color: #e5e7eb;
-      user-select: none;
-    }
-
-    .ram-radio input {
-      appearance: none;
-      width: 15px;
-      height: 15px;
-      border: 1.5px solid #4b5563;
-      border-radius: 50%;
-      outline: none;
-      background: transparent;
-      cursor: pointer;
-      position: relative;
-      margin: 0;
-      transition: all 0.15s;
-    }
-
-    .ram-radio input:checked {
-      border-color: #00bcd4;
-    }
-
-    .ram-radio input:checked::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 6px;
-      height: 6px;
-      background: #00bcd4;
-      border-radius: 50%;
-    }
-
-    /* Checkbox Controls */
-    .ram-check {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      cursor: pointer;
-      font-size: 12px;
-      color: #e5e7eb;
-      user-select: none;
-    }
-
-    .ram-check input {
-      appearance: none;
-      width: 16px;
-      height: 16px;
-      border: 1px solid #4b5563;
-      border-radius: 3px;
-      background: #131519;
-      outline: none;
-      cursor: pointer;
-      position: relative;
-      margin: 0;
-      flex-shrink: 0;
-      transition: all 0.15s;
-    }
-
-    .ram-check input:checked {
-      background: #10b981;
-      border-color: #10b981;
-    }
-
-    .ram-check input:checked::after {
-      content: '\2714';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      color: #ffffff;
-      font-size: 10px;
-      font-weight: bold;
-      line-height: 1;
-    }
-
-    /* Numeric Stepper Controls */
-    .ram-check-stepper-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 9px;
-    }
-
-    .ram-stepper {
-      display: inline-flex;
-      align-items: center;
-      background: #1e222a;
-      border: 1px solid #2d3340;
-      border-radius: 4px;
-      overflow: hidden;
-    }
-
-    .ram-step-btn {
-      background: #252a35;
-      border: none;
-      color: #cbd5e1;
-      width: 25px;
-      height: 23px;
-      cursor: pointer;
-      font-weight: bold;
-      font-size: 12px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background 0.15s, color 0.15s;
-    }
-
-    .ram-step-btn:hover {
-      background: #343c4d;
-      color: #ffffff;
-    }
-
-    .ram-step-num {
-      padding: 0 8px;
-      min-width: 32px;
-      text-align: center;
-      font-size: 12px;
-      color: #ffffff;
-      font-weight: 600;
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-    }
-
-    .ram-stepper-with-color {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    /* Select & Color Controls */
-    .ram-dropdown-group {
-      display: flex;
-      gap: 6px;
-      align-items: center;
-    }
-
-    .ram-app-select {
-      background: #131519;
-      border: 1px solid #2d3340;
-      color: #ffffff;
-      padding: 4px 8px;
-      border-radius: 4px;
-      font-size: 11.5px;
-      outline: none;
-      cursor: pointer;
-    }
-
-    .ram-color-box-white {
-      background: #ffffff;
-      color: #000000;
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 4px 14px;
-      border-radius: 4px;
-      border: 1px solid #ffffff;
-    }
-
-    .ram-color-pill-green {
-      background: #10b981;
-      color: #ffffff;
-      font-family: 'Segoe UI', Tahoma, sans-serif;
-      font-size: 11px;
-      font-weight: 700;
-      padding: 4px 18px;
-      border-radius: 4px;
-      letter-spacing: 0.5px;
-    }
-
-    .ram-color-swatch-orange {
-      width: 30px;
-      height: 23px;
-      background: #ea580c;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .ram-color-swatch-red {
-      width: 30px;
-      height: 23px;
-      background: #dc2626;
-      border-radius: 4px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    /* Icon Preview Row */
-    .ram-preview-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 6px;
-    }
-
-    .ram-tray-icon-preview {
-      width: 46px;
-      height: 46px;
-      border: 2px solid #ffffff;
-      outline: 1px solid #131519;
-      border-radius: 3px;
-      background: #10b981;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      font-weight: bold;
-      font-size: 20px;
-      font-family: Tahoma, sans-serif;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-      transition: background 0.25s;
-    }
-
-    /* Action Buttons */
-    .ram-btn-duo {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
-    .ram-app-mini-btn {
-      background: #131519;
-      border: 1px solid #2d3340;
-      color: #d1d5db;
-      padding: 7px 10px;
-      border-radius: 4px;
-      font-size: 11.5px;
-      cursor: pointer;
-      transition: all 0.15s;
-      text-align: center;
-    }
-
-    .ram-app-mini-btn:hover {
-      background: #252a35;
-      color: #ffffff;
-      border-color: #00bcd4;
-    }
-
-    /* Pinned Window Footer */
-    .ram-app-footer {
-      flex-shrink: 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 8px 14px;
-      background: #181a1f;
-      border-top: 1px solid #232730;
-      box-sizing: border-box;
-      height: 48px;
-    }
-
-    .ram-app-footer-btn {
-      background: #1e222a;
-      border: 1px solid #2d3340;
-      color: #94a3b8;
-      width: 110px;
-      height: 32px;
-      border-radius: 6px;
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      transition: all 0.15s ease;
-      user-select: none;
-    }
-
-    .ram-app-footer-btn:hover:not(:disabled) {
-      background: #2a303c;
-      color: #ffffff;
-      border-color: #3b4252;
-    }
-
-    .ram-app-footer-btn:disabled,
-    .ram-app-footer-btn.disabled {
-      color: #64748b;
-      cursor: default;
-      opacity: 0.6;
-    }
   </style>
 </head>
 
@@ -3967,7 +3048,6 @@
     </div>
     <ul class="nav-links">
       <li><a href="#features"><span class="vi">TÍNH NĂNG</span><span class="en">FEATURES</span></a></li>
-      <li><a href="#wcaoram"><span class="vi">WCaO RAM</span><span class="en">WCaO RAM</span></a></li>
       <li><a href="#howto"><span class="vi">HƯỚNG DẪN</span><span class="en">GUIDE</span></a></li>
       <li><a href="#requirements"><span class="vi">YÊU CẦU</span><span class="en">REQUIREMENTS</span></a></li>
       <li><a href="#download"><span class="vi">TẢI VỀ</span><span class="en">DOWNLOAD</span></a></li>
@@ -3997,8 +3077,6 @@
     <ul>
       <li><a href="#features" onclick="toggleMobileMenu()"><span class="vi">TÍNH NĂNG</span><span
             class="en">FEATURES</span></a></li>
-      <li><a href="#wcaoram" onclick="toggleMobileMenu()"><span class="vi">WCaO RAM</span><span class="en">WCaO
-            RAM</span></a></li>
       <li><a href="#howto" onclick="toggleMobileMenu()"><span class="vi">HƯỚNG DẪN</span><span
             class="en">GUIDE</span></a></li>
       <li><a href="#requirements" onclick="toggleMobileMenu()"><span class="vi">YÊU CẦU</span><span
@@ -4012,7 +3090,7 @@
   <div class="hero">
     <div class="hero-glow"></div>
     <div class="badge">
-      <span class="vi">PHIÊN BẢN MỚI NHẤT</span><span class="en">LATEST RELEASE</span> - <span class="cur-ver-val">6.2.0</span>
+      <span class="vi">PHIÊN BẢN MỚI NHẤT</span><span class="en">LATEST RELEASE</span> - <span class="cur-ver-val">6.3.2</span>
     </div>
     <h1>
       <span class="l1 glitch" data-text="WINDOWS CLEANUP">WINDOWS CLEANUP</span>
@@ -4045,8 +3123,8 @@
       </a>
     </div>
     <div class="version-tag">
-      <span class="vi">// PHIÊN BẢN <span class="cur-ver-val">6.2.0</span> &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span>
-      <span class="en">// RELEASE <span class="cur-ver-val">6.2.0</span> &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span>
+      <span class="vi">// PHIÊN BẢN <span class="cur-ver-val">6.3.2</span> &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span>
+      <span class="en">// RELEASE <span class="cur-ver-val">6.3.2</span> &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span>
     </div>
   </div>
 
@@ -4061,39 +3139,39 @@
         </div>
       </div>
     </div>
-    <div class="tui-window" id="wcao-tui-app">
+    <div class="tui-window" id="wcao-app">
       <!-- Terminal Titlebar & Tabs -->
       <div class="tui-window-titlebar">
         <div class="tui-tabs-row">
           <div class="tui-tab">
             <span class="tui-tab-icon">&gt;_</span>
             <span class="tui-tab-name">Windows Cleanup &amp; Optimize...</span>
-            <span class="tui-tab-close" title="Close Tab">&#10005;</span>
+            <span class="tui-tab-close" title="Close Tab" data-title-vi="Đóng tab" data-title-en="Close Tab">&#10005;</span>
           </div>
-          <button class="tui-tab-btn-mini" title="New Tab">+</button>
+          <button class="tui-tab-btn-mini" title="New Tab" data-title-vi="Tab mới" data-title-en="New Tab">+</button>
         </div>
         <div class="tui-window-controls">
-          <button class="tui-wt-btn" id="tui-win-min" title="Minimize">&minus;</button>
-          <button class="tui-wt-btn" id="tui-win-max" title="Maximize">&#9633;</button>
-          <button class="tui-wt-btn tui-wt-close" id="tui-win-close" title="Close">&#10005;</button>
+          <button class="tui-wt-btn" id="tui-win-min" title="Minimize" data-title-vi="Thu nhỏ" data-title-en="Minimize">&minus;</button>
+          <button class="tui-wt-btn" id="tui-win-max" title="Maximize" data-title-vi="Phóng to" data-title-en="Maximize">&#9633;</button>
+          <button class="tui-wt-btn tui-wt-close" id="tui-win-close" title="Close" data-title-vi="Đóng" data-title-en="Close">&#10005;</button>
         </div>
       </div>
 
       <!-- Top Menu Bar -->
       <div class="tui-top-menubar">
         <div class="tui-top-left-actions">
-          <button class="tui-top-btn" id="tui-top-view-btn">View</button>
+          <button class="tui-top-btn" id="tui-top-view-btn"><span class="vi">Xem</span><span class="en">View</span></button>
           <span class="tui-top-sep">|</span>
           <a href="https://github.com/SpaceheroVN/WCaO" target="_blank" rel="noopener noreferrer" class="tui-top-btn"
             id="tui-top-github-btn">Github</a>
           <span class="tui-top-sep">|</span>
-          <button class="tui-top-btn" id="tui-top-log-btn">Log</button>
+          <button class="tui-top-btn" id="tui-top-log-btn"><span class="vi">Nhật ký</span><span class="en">Log</span></button>
         </div>
         <div class="tui-top-center-brand">
           WCaO v6.3.2
         </div>
         <div class="tui-top-right-actions">
-          <button class="tui-top-btn tui-top-exit-btn" id="tui-top-exit-btn">Exit</button>
+          <button class="tui-top-btn tui-top-exit-btn" id="tui-top-exit-btn"><span class="vi">Thoát</span><span class="en">Exit</span></button>
         </div>
       </div>
 
@@ -4101,7 +3179,7 @@
       <div class="tui-top-subbar" id="tui-subbar-view" style="display:none;">
         <span class="tui-subbar-label"><span class="vi">Ngôn ngữ:</span><span class="en">Language:</span></span>
         <button class="tui-subbar-btn" id="tui-lang-eng">English</button>
-        <button class="tui-subbar-btn active" id="tui-lang-vie">Tiếng Việt</button>
+        <button class="tui-subbar-btn active" id="tui-lang-vie"><span class="vi">Tiếng Việt</span><span class="en">Vietnamese</span></button>
       </div>
       <div class="tui-top-subbar" id="tui-subbar-log" style="display:none;">
         <span class="tui-subbar-label"><span class="vi">Nhật ký:</span><span class="en">Log Menu:</span></span>
@@ -4123,7 +3201,7 @@
           <div class="tui-box-border-top" id="tui-left-border-top">
             <span class="tui-box-title" id="tui-left-title"><span class="vi">MENU CHÍNH - WCaO v6.3.2</span><span
                 class="en">MAIN MENU - WCaO v6.3.2</span></span>
-            <button class="tui-back-button" id="tui-back-btn" style="display:none;" title="Quay lại">[&lt; <span
+            <button class="tui-back-button" id="tui-back-btn" style="display:none;" title="Quay lại" data-title-vi="Quay lại" data-title-en="Back">[&lt; <span
                 class="vi">Trở về</span><span class="en">Back</span>]</button>
           </div>
 
@@ -4153,15 +3231,15 @@
               <div class="tui-status-row1">
                 <span><span class="vi">Ổ đĩa:</span><span class="en">Drive:</span> &nbsp;<button
                     class="tui-clickable-text color-cyan" id="tui-drive-btn"
-                    title="Click để đổi ổ đĩa">C:</button></span>
+                    title="Nhấp để đổi ổ đĩa" data-title-vi="Nhấp để đổi ổ đĩa" data-title-en="Click to switch drive">C:</button></span>
                 <span class="tui-sep">|</span>
                 <span><span class="color-yellow">*</span><span class="vi">Quản trị:</span><span class="en">Admin:</span>
                   &nbsp;<button class="tui-clickable-text text-red" id="tui-admin-btn"
-                    title="Click để chuyển quyền">NO</button></span>
+                    title="Nhấp để chuyển quyền" data-title-vi="Nhấp để chuyển quyền" data-title-en="Click to toggle Admin">NO</button></span>
                 <span class="tui-sep">|</span>
                 <span><span class="color-cyan">[i]</span><span class="vi">Chuyên gia:</span><span class="en">Expert
                     Mode:</span> &nbsp;<button class="tui-clickable-text text-yellow" id="tui-expert-btn"
-                    title="Click để bật/tắt Chuyên gia">OFF</button></span>
+                    title="Nhấp để bật/tắt Chuyên gia" data-title-vi="Nhấp để bật/tắt Chuyên gia" data-title-en="Click to toggle Expert Mode">OFF</button></span>
               </div>
               <div class="tui-status-row2">
                 <span><span class="vi">Hoạt động:</span><span class="en">Activity:</span></span>
@@ -4204,12 +3282,12 @@
       <div class="stat-label en">MODULES</div>
     </div>
     <div class="stat-item">
-      <div class="stat-num" id="stat-version">6.2.0</div>
+      <div class="stat-num" id="stat-version">6.3.2</div>
       <div class="stat-label vi">PHIÊN BẢN MỚI NHẤT</div>
       <div class="stat-label en">CURRENT VERSION</div>
     </div>
     <div class="stat-item">
-      <div class="stat-num" id="stat-size">~69 KB</div>
+      <div class="stat-num" id="stat-size">~437 KB</div>
       <div class="stat-label vi">DUNG LƯỢNG</div>
       <div class="stat-label en">FILE SIZE</div>
     </div>
@@ -4375,8 +3453,8 @@
         </div>
         <div class="feat-num">MODULE 04</div>
         <div class="feat-title">SYSTEM UTILITIES</div>
-        <div class="feat-desc vi">Tra cứu phần cứng &amp; bản quyền OEM, diệt app đơ, trung tâm RAM, restart Explorer, mạng &amp; Wi-Fi, tắt màn hình.</div>
-        <div class="feat-desc en">Hardware &amp; OEM key, kill frozen tasks, RAM center, restart Explorer, network &amp; Wi-Fi, turn off screen.</div>
+        <div class="feat-desc vi">Tra cứu phần cứng &amp; bản quyền OEM, diệt app đơ, restart Explorer, mạng &amp; Wi-Fi, tắt màn hình.</div>
+        <div class="feat-desc en">Hardware &amp; OEM key, kill frozen tasks, restart Explorer, network &amp; Wi-Fi, turn off screen.</div>
         <span class="feat-tag">TIỆN ÍCH / UTILITY</span>
         <details class="guide">
           <summary><span class="vi">Các chức năng con</span><span class="en">Included features</span></summary>
@@ -4393,21 +3471,16 @@
             </div>
             <div class="guide-step">
               <div class="step-num">3</div>
-              <div><span class="vi"><strong>Quản lý RAM</strong> - điều khiển bộ nhớ &amp; kết nối WCaO RAM Manager.</span><span
-                  class="en"><strong>RAM Management</strong> - memory status hub &amp; WCaO RAM companion.</span></div>
-            </div>
-            <div class="guide-step">
-              <div class="step-num">4</div>
               <div><span class="vi"><strong>Khởi động lại Explorer</strong> - sửa đơ Taskbar hoặc màn hình đen.</span><span
                   class="en"><strong>Restart Windows Explorer</strong> - cleanly restart <code>explorer.exe</code>.</span></div>
             </div>
             <div class="guide-step">
-              <div class="step-num">5</div>
+              <div class="step-num">4</div>
               <div><span class="vi"><strong>Trung tâm Mạng &amp; Wi-Fi</strong> - reset Winsock, TCP/IP, Renew IP.</span><span
                   class="en"><strong>Network &amp; Wi-Fi Center</strong> - reset Winsock, TCP/IP, release/renew IP.</span></div>
             </div>
             <div class="guide-step">
-              <div class="step-num">6</div>
+              <div class="step-num">5</div>
               <div><span class="vi"><strong>Tắt màn hình (Turn Off Screen)</strong> - nghỉ màn hình ngay hoặc tạo shortcut.</span><span
                   class="en"><strong>Turn Off Screen</strong> - sleep screen immediately or create desktop shortcut.</span></div>
             </div>
@@ -4507,463 +3580,6 @@
     </div>
   </section>
 
-  <!-- ========================================================================= -->
-  <!-- WCaO RAM SHOWCASE                                                         -->
-  <!-- ========================================================================= -->
-  <section id="wcaoram" class="ram-section reveal">
-    <div class="ram-card">
-      <div class="ram-content">
-        <div class="ram-badge">
-          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-            style="vertical-align: middle; margin-right: 2px;">
-            <rect x="2" y="6" width="20" height="10" rx="2" stroke="#00d2ff" />
-            <path d="M2 11h1.5" stroke="#00d2ff" />
-            <path d="M20.5 11H22" stroke="#00d2ff" />
-            <path d="M8 12v-2" stroke="#ef4444" />
-            <path d="M12 12v-2" stroke="#fbbf24" />
-            <path d="M16 12v-2" stroke="#22c55e" />
-            <path d="M4 18v-2" stroke="#00d2ff" />
-            <path d="M8 18v-2" stroke="#00d2ff" />
-            <path d="M12 18v-2" stroke="#00d2ff" />
-            <path d="M16 18v-2" stroke="#00d2ff" />
-            <path d="M20 18v-2" stroke="#00d2ff" />
-          </svg>
-          <span>C++20 NATIVE</span> &middot; <span class="ram-size-val">~390 KB</span> &middot; <span>ZERO RUNTIME</span>
-        </div>
-        <h2 class="ram-title">WCaO RAM</h2>
-        <p class="ram-desc vi">
-          Công cụ tối ưu và giải phóng bộ nhớ RAM bằng C++, dung lượng siêu nhẹ (<span class="ram-size-val">~390 KB</span>), chạy ngầm êm ái trên khay hệ
-          thống giúp máy tính luôn mượt mà khi học tập, làm việc và chơi game.
-        </p>
-        <p class="ram-desc en">
-          Lightweight memory cleaner built in C++ (<span class="ram-size-val">~390 KB</span>). Runs quietly in the background to free up RAM and keep your
-          computer smooth for daily work and gaming.
-        </p>
-        <div class="ram-pillars">
-          <div class="ram-pill">
-            <div class="ram-pill-title">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                class="lucide lucide-shield" style="flex-shrink:0;">
-                <path
-                  d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-              </svg>
-              <span class="vi">GIẢI PHÓNG RAM</span><span class="en">FREE UP RAM</span>
-            </div>
-            <div class="ram-pill-desc vi">Xả sạch bộ nhớ tạm thừa thãi, giảm tắc nghẽn và làm mát máy tính tức thì.
-            </div>
-            <div class="ram-pill-desc en">Instantly flushes unused cached memory to eliminate bottlenecks.</div>
-          </div>
-          <div class="ram-pill">
-            <div class="ram-pill-title">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                class="lucide lucide-cpu" style="flex-shrink:0;">
-                <rect width="16" height="16" x="4" y="4" rx="2" />
-                <rect width="6" height="6" x="9" y="9" rx="1" />
-                <path d="M15 2v2" />
-                <path d="M15 20v2" />
-                <path d="M2 15h2" />
-                <path d="M2 9h2" />
-                <path d="M20 15h2" />
-                <path d="M20 9h2" />
-                <path d="M9 2v2" />
-                <path d="M9 20v2" />
-              </svg>
-              <span class="vi">CHẠY NGẦM SIÊU NHẸ</span><span class="en">ULTRA LIGHTWEIGHT</span>
-            </div>
-            <div class="ram-pill-desc vi">Dung lượng cực nhỏ chỉ <span class="ram-size-val">~390 KB</span>, tiêu tốn dưới 2 MB RAM khi thu nhỏ xuống khay
-              đồng hồ.</div>
-            <div class="ram-pill-desc en">Tiny <span class="ram-size-val">~390 KB</span> binary, consuming less than 2 MB RAM in the system tray.</div>
-          </div>
-          <div class="ram-pill">
-            <div class="ram-pill-title">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                class="lucide lucide-timer" style="flex-shrink:0;">
-                <line x1="10" x2="14" y1="2" y2="2" />
-                <line x1="12" x2="15" y1="14" y2="11" />
-                <circle cx="12" cy="14" r="8" />
-              </svg>
-              <span class="vi">TỐI ƯU KHI CHƠI GAME</span><span class="en">SMOOTH GAMING</span>
-            </div>
-            <div class="ram-pill-desc vi">Hạn chế tối đa giật lag và khựng hình do bộ đệm đầy khi mở nhiều ứng dụng hoặc
-              game nặng.</div>
-            <div class="ram-pill-desc en">Minimizes micro-stutter and frame drops during heavy gaming and multitasking.
-            </div>
-          </div>
-          <div class="ram-pill">
-            <div class="ram-pill-title">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                class="lucide lucide-sparkles" style="flex-shrink:0;">
-                <path
-                  d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
-              </svg>
-              <span class="vi">TỰ ĐỘNG THÔNG MINH</span><span class="en">SMART AUTOMATION</span>
-            </div>
-            <div class="ram-pill-desc vi">Tự động dọn dẹp định kỳ hoặc khi RAM quá đầy mà không làm phiền trải nghiệm
-              của bạn.</div>
-            <div class="ram-pill-desc en">Auto-cleans on scheduled intervals or when RAM threshold is reached silently.
-            </div>
-          </div>
-        </div>
-        <div class="ram-actions">
-          <a href="https://github.com/SpaceheroVN/WCaO/releases" target="_blank" rel="noopener noreferrer"
-            class="btn btn-primary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-              class="lucide lucide-download">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" x2="12" y1="15" y2="3" />
-            </svg>
-            <span class="vi">TẢI WCaO_RAM.EXE (<span class="ram-size-val">~390 KB</span>)</span><span class="en">DOWNLOAD WCaO_RAM.EXE (<span class="ram-size-val">~390 KB</span>)</span>
-          </a>
-          <a href="https://github.com/SpaceheroVN/WCaO/tree/main/WCaO_RAM" target="_blank" rel="noopener noreferrer"
-            class="btn btn-secondary">
-            <span class="vi">MÃ NGUỒN C++</span><span class="en">C++ SOURCE CODE</span>
-          </a>
-        </div>
-      </div>
-
-      <!-- WCaO RAM Simulator Window -->
-      <div class="ram-simulator-wrapper" style="display: flex; flex-direction: column; align-items: center; width: 100%;">
-        <div class="sim-badge-wrap" style="margin-bottom: 14px;">
-          <div class="sim-badge" tabindex="0">
-            <span class="sim-badge-dot"></span>
-            <span class="vi">Mô phỏng hoạt động</span><span class="en">Interactive Simulator</span>
-            <div class="sim-tooltip">
-              <span class="vi">Phiên bản mô phỏng có thể không hoàn toàn giống về giao diện, hiệu ứng và chức năng.</span>
-              <span class="en">Simulation version may not be identical in UI, visual effects, and functionality.</span>
-            </div>
-          </div>
-        </div>
-        <div class="ram-gui-mockup">
-          <div class="ram-app-window">
-          <!-- Native Title Bar -->
-          <div class="ram-app-titlebar">
-            <div class="ram-app-title">
-              <span class="ram-app-icon">
-                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="6" width="20" height="10" rx="2" stroke="#00d2ff" />
-                  <path d="M2 11h1.5" stroke="#00d2ff" />
-                  <path d="M20.5 11H22" stroke="#00d2ff" />
-                  <path d="M8 12v-2" stroke="#ef4444" />
-                  <path d="M12 12v-2" stroke="#fbbf24" />
-                  <path d="M16 12v-2" stroke="#22c55e" />
-                  <path d="M4 18v-2" stroke="#00d2ff" />
-                  <path d="M8 18v-2" stroke="#00d2ff" />
-                  <path d="M12 18v-2" stroke="#00d2ff" />
-                  <path d="M16 18v-2" stroke="#00d2ff" />
-                  <path d="M20 18v-2" stroke="#00d2ff" />
-                </svg>
-              </span>
-              <span id="ram-app-title-text"><span class="vi">WCaO RAM Manager [Quản trị viên]</span><span
-                  class="en">WCaO RAM Manager [Administrator]</span></span>
-            </div>
-            <div class="ram-app-controls">
-              <button class="ram-app-ctrl-btn" id="ram-ctrl-min" title="Thu nhỏ / Minimize">&minus;</button>
-              <button class="ram-app-ctrl-btn" id="ram-ctrl-max" title="Mở rộng / Maximize"
-                style="cursor:default; opacity:0.4;">&#9633;</button>
-              <button class="ram-app-ctrl-btn close" id="ram-ctrl-close" title="Đặt lại / Reset">&#10005;</button>
-            </div>
-          </div>
-
-          <!-- Navigation Tabs -->
-          <div class="ram-app-tabs">
-            <div class="ram-app-tab active" data-tab="general"><span class="vi">Chung</span><span
-                class="en">General</span></div>
-            <div class="ram-app-tab" data-tab="ui"><span class="vi">Giao diện</span><span class="en">Appearance</span>
-            </div>
-            <div class="ram-app-tab" data-tab="settings"><span class="vi">Cài đặt</span><span class="en">Settings</span>
-            </div>
-          </div>
-
-                    <!-- Tab Content Viewport -->
-          <div class="ram-app-viewport">
-
-            <!-- Tab 1: Chung (General) -->
-            <div class="ram-app-page active" id="ram-page-general">
-              <div class="ram-cards-stack">
-                <!-- Metric Card 1: Physical Memory -->
-                <div class="ram-metric-card">
-                  <div class="ram-metric-top">
-                    <span class="ram-metric-title"><span class="vi">Bộ nhớ vật lý</span><span class="en">Physical
-                        Memory</span></span>
-                    <div class="ram-metric-right-col">
-                      <div class="ram-metric-val" id="ram-val-phys"><span class="vi">Đang dùng:</span><span
-                          class="en">Usage:</span> 59.559%</div>
-                      <div class="ram-metric-subline" id="ram-sub-phys-avail"><span class="vi">Khả dụng: 3.18
-                          GB</span><span class="en">Available: 3.18 GB</span></div>
-                      <div class="ram-metric-subline" id="ram-sub-phys-total"><span class="vi">Tổng cộng: 7.86
-                          GB</span><span class="en">Total: 7.86 GB</span></div>
-                    </div>
-                  </div>
-                  <div class="ram-progress-track">
-                    <div class="ram-progress-fill" id="ram-bar-phys" style="width: 59.559%; background: #10B981;"></div>
-                  </div>
-                </div>
-
-                <!-- Metric Card 2: Virtual Memory -->
-                <div class="ram-metric-card">
-                  <div class="ram-metric-top">
-                    <span class="ram-metric-title"><span class="vi">Bộ nhớ ảo</span><span class="en">Virtual
-                        Memory</span></span>
-                    <div class="ram-metric-right-col">
-                      <div class="ram-metric-val" id="ram-val-virt"><span class="vi">Đang dùng:</span><span
-                          class="en">Usage:</span> 32.223%</div>
-                      <div class="ram-metric-subline" id="ram-sub-virt-avail"><span class="vi">Khả dụng: 1.27
-                          GB</span><span class="en">Available: 1.27 GB</span></div>
-                      <div class="ram-metric-subline" id="ram-sub-virt-total"><span class="vi">Tổng cộng: 1.88
-                          GB</span><span class="en">Total: 1.88 GB</span></div>
-                    </div>
-                  </div>
-                  <div class="ram-progress-track">
-                    <div class="ram-progress-fill" id="ram-bar-virt" style="width: 32.223%; background: #10B981;"></div>
-                  </div>
-                </div>
-
-                <!-- Metric Card 3: System File Cache -->
-                <div class="ram-metric-card">
-                  <div class="ram-metric-top">
-                    <span class="ram-metric-title"><span class="vi">Bộ đệm tập tin hệ thống</span><span class="en">System
-                        File Cache</span></span>
-                    <div class="ram-metric-right-col">
-                      <div class="ram-metric-val" id="ram-val-cache"><span class="vi">Đang dùng:</span><span
-                          class="en">Usage:</span> 0.487%</div>
-                      <div class="ram-metric-subline" id="ram-sub-cache-curr"><span class="vi">Bộ đệm: 39 MB</span><span
-                          class="en">Cache: 39 MB</span></div>
-                      <div class="ram-metric-subline" id="ram-sub-cache-peak"><span class="vi">Đỉnh: 181 MB</span><span
-                          class="en">Peak: 181 MB</span></div>
-                    </div>
-                  </div>
-                  <div class="ram-progress-track">
-                    <div class="ram-progress-fill" id="ram-bar-cache" style="width: 0.487%; background: #10B981;"></div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="ram-status-banner" id="ram-freed-banner"></div>
-
-              <!-- Clean RAM Button -->
-              <button class="ram-app-clean-btn" id="ram-clean-btn">
-                <span class="vi">DỌN DẸP BỘ NHỚ</span><span class="en">CLEAN MEMORY</span>
-              </button>
-            </div>
-
-            <!-- Tab 2: Giao diện (Appearance) -->
-            <div class="ram-app-page" id="ram-page-ui" style="display:none;">
-              <div class="ram-page-scrollable">
-                <!-- Theme Selection -->
-                <div class="ram-field-row">
-                  <span class="ram-field-label"><span class="vi">Chủ đề:</span><span class="en">Theme:</span></span>
-                  <div class="ram-radio-group">
-                    <label class="ram-radio"><input type="radio" name="ram_theme" value="system"
-                        checked><span></span><span class="vi">Hệ thống</span><span class="en">System</span></label>
-                    <label class="ram-radio"><input type="radio" name="ram_theme" value="dark"><span></span><span
-                        class="vi">Tối</span><span class="en">Dark</span></label>
-                    <label class="ram-radio"><input type="radio" name="ram_theme" value="light"><span></span><span
-                        class="vi">Sáng</span><span class="en">Light</span></label>
-                  </div>
-                </div>
-
-                <!-- Language Selection -->
-                <div class="ram-field-row">
-                  <span class="ram-field-label"><span class="vi">Ngôn ngữ:</span><span class="en">Language:</span></span>
-                  <div class="ram-radio-group">
-                    <label class="ram-radio"><input type="radio" name="ram_lang" value="vi"
-                        checked><span></span><span>Tiếng Việt</span></label>
-                    <label class="ram-radio"><input type="radio" name="ram_lang"
-                        value="en"><span></span><span>English</span></label>
-                  </div>
-                </div>
-
-                <!-- Display Toggles -->
-                <div class="ram-field-stack">
-                  <label class="ram-check"><input type="checkbox" id="ram-chk-border" checked><span></span><span
-                      class="vi">Hiển thị bo viền biểu tượng</span><span class="en">Show icon border</span></label>
-                  <label class="ram-check"><input type="checkbox" id="ram-chk-round"><span></span><span class="vi">Bo tròn
-                      góc biểu tượng</span><span class="en">Round icon corners</span></label>
-                  <div class="ram-check-stepper-row">
-                    <label class="ram-check"><input type="checkbox" id="ram-chk-trans"><span></span><span class="vi">Nền
-                        trong suốt khi dưới (%):</span><span class="en">Transparent below (%):</span></label>
-                    <div class="ram-stepper">
-                      <button class="ram-step-btn" data-step="-1">&minus;</button>
-                      <span class="ram-step-num">60</span>
-                      <button class="ram-step-btn" data-step="1">+</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Font & Size Picker -->
-                <div class="ram-field-row">
-                  <span class="ram-field-label"><span class="vi">Phông chữ &amp; cỡ:</span><span class="en">Font &amp;
-                      size:</span></span>
-                  <div class="ram-dropdown-group">
-                    <select class="ram-app-select" id="ram-select-font">
-                      <option>Tahoma</option>
-                      <option>Segoe UI</option>
-                      <option>Inter</option>
-                    </select>
-                    <select class="ram-app-select" style="min-width: 52px;">
-                      <option>7</option>
-                      <option>8</option>
-                      <option>9</option>
-                    </select>
-                  </div>
-                </div>
-
-                <!-- Font Style & Color -->
-                <div class="ram-field-row">
-                  <span class="ram-field-label"><span class="vi">Kiểu chữ &amp; màu:</span><span class="en">Style &amp;
-                      color:</span></span>
-                  <div class="ram-dropdown-group">
-                    <select class="ram-app-select">
-                      <option selected><span class="vi">Đậm</span></option>
-                      <option><span class="vi">Thường</span></option>
-                    </select>
-                    <div class="ram-color-box-white">#FFFFFF</div>
-                  </div>
-                </div>
-
-                <!-- Color Indicators & Thresholds -->
-                <div class="ram-subheading"><span class="vi">Chỉ báo màu sắc &amp; ngưỡng:</span><span class="en">Color
-                    indicators &amp; thresholds:</span></div>
-
-                <div class="ram-field-row">
-                  <span class="ram-field-label"><span class="vi">Màu mặc định (&lt; cảnh báo):</span><span
-                      class="en">Default color (&lt; warn):</span></span>
-                  <div class="ram-color-pill-green">#10B981</div>
-                </div>
-
-                <div class="ram-field-row">
-                  <span class="ram-field-label text-warn"><span class="vi">Mức cảnh báo bắt đầu ở (%):</span><span
-                      class="en">Warning threshold starts at (%):</span></span>
-                  <div class="ram-stepper-with-color">
-                    <div class="ram-stepper">
-                      <button class="ram-step-btn" data-step="-5">&minus;</button>
-                      <span class="ram-step-num" id="ram-warn-num">70</span>
-                      <button class="ram-step-btn" data-step="5">+</button>
-                    </div>
-                    <div class="ram-color-swatch-orange"></div>
-                  </div>
-                </div>
-
-                <div class="ram-field-row">
-                  <span class="ram-field-label text-danger"><span class="vi">Mức nguy hiểm bắt đầu ở (%):</span><span
-                      class="en">Danger threshold starts at (%):</span></span>
-                  <div class="ram-stepper-with-color">
-                    <div class="ram-stepper">
-                      <button class="ram-step-btn" data-step="-5">&minus;</button>
-                      <span class="ram-step-num" id="ram-danger-num">90</span>
-                      <button class="ram-step-btn" data-step="5">+</button>
-                    </div>
-                    <div class="ram-color-swatch-red"></div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Pinned Footer -->
-              <div class="ram-app-footer">
-                <button class="ram-app-footer-btn" id="ram-ui-btn-default"><span class="vi">Mặc định</span><span
-                    class="en">Default</span></button>
-                <button class="ram-app-footer-btn" id="ram-ui-btn-apply"><span class="vi">Áp dụng</span><span
-                    class="en">Apply</span></button>
-              </div>
-            </div>
-
-            <!-- Tab 3: Cài đặt (Settings) -->
-            <div class="ram-app-page" id="ram-page-settings" style="display:none;">
-              <div class="ram-page-scrollable">
-                <!-- Memory Target Zones -->
-                <div class="ram-subheading"><span class="vi">Vùng nhớ cần dọn dẹp:</span><span class="en">Memory regions
-                    to clean:</span></div>
-                <div class="ram-group-box">
-                  <label class="ram-check"><input type="checkbox" checked><span></span><span class="vi">Vùng làm việc tiến
-                      trình</span><span class="en">Processes Working Sets</span></label>
-                  <label class="ram-check"><input type="checkbox" checked><span></span><span class="vi">Bộ đệm tập tin hệ
-                      thống*</span><span class="en">System File Cache*</span></label>
-                  <label class="ram-check"><input type="checkbox"><span></span><span class="vi">Danh sách trang đã sửa
-                      đổi*</span><span class="en">Modified Page List*</span></label>
-                  <label class="ram-check"><input type="checkbox"><span></span><span class="vi">Danh sách bộ nhớ chờ (tất
-                      cả mức)*</span><span class="en">Standby List (all priorities)*</span></label>
-                  <label class="ram-check"><input type="checkbox" checked><span></span><span class="vi">Bộ nhớ chờ mức ưu
-                      tiên thấp*</span><span class="en">Standby List (low priority)*</span></label>
-                </div>
-
-                <!-- Auto-Cleaning Management -->
-                <div class="ram-subheading"><span class="vi">Quản lý tự động dọn RAM:</span><span class="en">Auto-cleaning
-                    management:</span></div>
-                <div class="ram-check-stepper-row">
-                  <label class="ram-check"><input type="checkbox"><span></span><span class="vi">Tự dọn khi vượt quá
-                      (%):</span><span class="en">Auto-clean when exceeding (%):</span></label>
-                  <div class="ram-stepper">
-                    <button class="ram-step-btn" data-step="-5">&minus;</button>
-                    <span class="ram-step-num">70</span>
-                    <button class="ram-step-btn" data-step="5">+</button>
-                  </div>
-                </div>
-                <div class="ram-check-stepper-row">
-                  <label class="ram-check"><input type="checkbox"><span></span><span class="vi">Tự dọn định kỳ mỗi
-                      (phút):</span><span class="en">Auto-clean every (minutes):</span></label>
-                  <div class="ram-stepper">
-                    <button class="ram-step-btn" data-step="-1">&minus;</button>
-                    <span class="ram-step-num">5</span>
-                    <button class="ram-step-btn" data-step="1">+</button>
-                  </div>
-                </div>
-
-                <!-- Global Shortcuts -->
-                <div class="ram-subheading"><span class="vi">Phím tắt toàn cục:</span><span class="en">Global
-                    hotkeys:</span></div>
-                <div class="ram-field-row">
-                  <label class="ram-check"><input type="checkbox"><span></span><span class="vi">Dọn RAM:</span><span
-                      class="en">Clean RAM:</span></label>
-                  <select class="ram-app-select" style="min-width: 120px;">
-                    <option>Ctrl + F1</option>
-                    <option>Ctrl + F2</option>
-                    <option>Alt + R</option>
-                  </select>
-                </div>
-
-                <!-- Notifications & Sounds -->
-                <div class="ram-field-stack">
-                  <label class="ram-check"><input type="checkbox" checked><span></span><span class="vi">Hiển thị thông báo
-                      kết quả sau khi dọn RAM</span><span class="en">Show toast notification after cleaning</span></label>
-                  <label class="ram-check"><input type="checkbox" checked><span></span><span class="vi">Bật âm thanh thông
-                      báo</span><span class="en">Enable notification chime sound</span></label>
-                </div>
-
-                <!-- Activity Logs -->
-                <div class="ram-subheading"><span class="vi">Nhật ký hoạt động:</span><span class="en">Activity
-                    logs:</span></div>
-                <div class="ram-btn-duo">
-                  <button class="ram-app-mini-btn" id="ram-btn-export-log"><span class="vi">Xuất nhật ký...</span><span
-                      class="en">Export logs...</span></button>
-                  <button class="ram-app-mini-btn" id="ram-btn-open-log-dir"><span class="vi">Mở thư mục nhật
-                      ký</span><span class="en">Open log folder</span></button>
-                </div>
-              </div>
-
-              <!-- Pinned Footer -->
-              <div class="ram-app-footer">
-                <button class="ram-app-footer-btn" id="ram-set-btn-default"><span class="vi">Mặc định</span><span
-                    class="en">Default</span></button>
-                <button class="ram-app-footer-btn" id="ram-set-btn-apply"><span class="vi">Áp dụng</span><span
-                    class="en">Apply</span></button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-  </section>
-
     <div class="howto-section reveal" id="howto">
     <div class="howto-inner">
       <div class="section-label">// HOW TO USE</div>
@@ -5034,16 +3650,6 @@
           </svg>
           <span class="vi">[6] TỰ ĐỘNG BẢO TRÌ</span><span class="en">[6] AUTO RUN</span>
         </button>
-        <button class="tab-btn" onclick="switchTab(7)">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="6" width="20" height="10" rx="2" />
-            <path d="M6 16v2" />
-            <path d="M10 16v2" />
-            <path d="M14 16v2" />
-            <path d="M18 16v2" />
-          </svg>
-          <span class="vi">WCaO RAM MANAGER</span><span class="en">WCaO RAM MANAGER</span>
-        </button>
       </div>
 
       <div class="tab-content">
@@ -5052,7 +3658,7 @@
           <div class="acc-steps">
             <div class="acc-step">
               <div class="acc-step-n">1</div>
-              <div><span class="vi">Tải tệp <strong>WCaO_TUI.bat</strong> về máy. Nhấp đúp chuột để khởi chạy (chương trình tự động tích hợp vào <strong>Windows Terminal</strong> hoặc cửa sổ dòng lệnh CMD với đầy đủ hỗ trợ tiếng Việt và màu sắc ANSI). Nhấp chuột phải chọn <em>Run as Administrator</em> khi cần chạy các tác vụ quản trị hệ thống.</span><span class="en">Download <strong>WCaO_TUI.bat</strong>. Double-click to launch (automatically runs in <strong>Windows Terminal</strong> or native console with full UTF-8 and ANSI colors). Right-click and select <em>Run as Administrator</em> when administrative privileges are required.</span></div>
+              <div><span class="vi">Tải tệp <strong>WCaO.bat</strong> về máy. Nhấp đúp chuột để khởi chạy (chương trình tự động tích hợp vào <strong>Windows Terminal</strong> hoặc cửa sổ dòng lệnh CMD với đầy đủ hỗ trợ tiếng Việt và màu sắc ANSI). Nhấp chuột phải chọn <em>Run as Administrator</em> khi cần chạy các tác vụ quản trị hệ thống.</span><span class="en">Download <strong>WCaO.bat</strong>. Double-click to launch (automatically runs in <strong>Windows Terminal</strong> or native console with full UTF-8 and ANSI colors). Right-click and select <em>Run as Administrator</em> when administrative privileges are required.</span></div>
             </div>
             <div class="acc-step">
               <div class="acc-step-n">2</div>
@@ -5069,14 +3675,14 @@
               <circle cx="12" cy="12" r="10" />
               <path d="M12 16v-4" />
               <path d="M12 8h.01" />
-            </svg><span>Giao diện 2 cột: Cột trái điều hướng menu chức năng, Cột phải hiển thị nhật ký thời gian thực. Bấm phím <code>ESC</code> hoặc nhấp nút <code>&lt; Quay lại</code> để trở về menu trước.</span></div>
+            </svg><span>Giao diện 2 cột: Cột trái điều hướng menu chức năng, Cột phải hiển thị nhật ký thời gian thực. Bấm phím <code>ESC</code> hoặc nhấp nút <code>[&lt; Trở về]</code> để trở về menu trước.</span></div>
           <div class="acc-note note-cyan en"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
               class="acc-note-icon">
               <circle cx="12" cy="12" r="10" />
               <path d="M12 16v-4" />
               <path d="M12 8h.01" />
-            </svg><span>Dual-pane layout: Left pane manages features, Right pane displays live action logs. Press <code>ESC</code> or click <code>&lt; Back</code> to return anytime.</span></div>
+            </svg><span>Dual-pane layout: Left pane manages features, Right pane displays live action logs. Press <code>ESC</code> or click <code>[&lt; Back]</code> to return anytime.</span></div>
         </div>
 
         <!-- 1. QUICK CLEANUP -->
@@ -5172,7 +3778,7 @@
             </div>
             <div class="acc-step">
               <div class="acc-step-n">2</div>
-              <div><span class="vi">Sử dụng các công cụ: Tra cứu phần cứng &amp; trích xuất key bản quyền OEM từ BIOS (<code>[1]</code>), Buộc đóng tiến trình không phản hồi (<code>[2]</code>), Quản lý RAM (<code>[3]</code>), Khởi động lại Explorer (<code>[4]</code>), Đặt lại mạng TCP/IP &amp; Winsock (<code>[5]</code>), hoặc Tắt màn hình ngay (<code>[6]</code>).</span><span class="en">Access tools: Hardware info &amp; extract OEM product key from BIOS (<code>[1]</code>), Force close Not Responding processes (<code>[2]</code>), RAM Management (<code>[3]</code>), Cleanly restart Explorer (<code>[4]</code>), Reset TCP/IP &amp; Winsock stack (<code>[5]</code>), or Turn Off Screen immediately (<code>[6]</code>).</span></div>
+              <div><span class="vi">Sử dụng các công cụ: Tra cứu phần cứng &amp; trích xuất key bản quyền OEM từ BIOS (<code>[1]</code>), Buộc đóng tiến trình không phản hồi (<code>[2]</code>), Khởi động lại Explorer (<code>[3]</code>), Đặt lại mạng TCP/IP &amp; Winsock (<code>[4]</code>), hoặc Tắt màn hình ngay (<code>[5]</code>).</span><span class="en">Access tools: Hardware info &amp; extract OEM product key from BIOS (<code>[1]</code>), Force close Not Responding processes (<code>[2]</code>), Cleanly restart Explorer (<code>[3]</code>), Reset TCP/IP &amp; Winsock stack (<code>[4]</code>), or Turn Off Screen immediately (<code>[5]</code>).</span></div>
             </div>
           </div>
           <div class="acc-note note-yellow vi"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
@@ -5248,36 +3854,6 @@
               <path d="m9 12 2 2 4-4" />
             </svg><span>Executes 3 tasks sequentially: Quick Cleanup ➔ Deep Cleanup ➔ Clear Update Cache. Session logs are saved to %LOCALAPPDATA%\WCaO\.</span></div>
         </div>
-
-        <!-- 7. WCaO RAM MANAGER -->
-        <div class="tab-pane">
-          <div class="acc-steps">
-            <div class="acc-step">
-              <div class="acc-step-n">1</div>
-              <div><span class="vi">Khởi chạy tệp <strong>WCaO_RAM.exe</strong> (chương trình C++20 chạy độc lập, dung lượng ~390 KB, không yêu cầu cài đặt).</span><span class="en">Launch <strong>WCaO_RAM.exe</strong> (standalone C++20 app, ~390 KB, zero installation required).</span></div>
-            </div>
-            <div class="acc-step">
-              <div class="acc-step-n">2</div>
-              <div><span class="vi">Cửa sổ WCaO RAM Manager hiển thị 3 thông số: Bộ nhớ vật lý, Bộ nhớ ảo và Bộ đệm tập tin hệ thống. Nhấp nút <strong>DỌN DẸP BỘ NHỚ</strong> để xả bộ nhớ thừa ngay lập tức.</span><span class="en">The window displays 3 metrics: Physical Memory, Virtual Memory, and System File Cache. Click <strong>CLEAN MEMORY</strong> to reclaim unused memory instantly.</span></div>
-            </div>
-            <div class="acc-step">
-              <div class="acc-step-n">3</div>
-              <div><span class="vi">Chuyển sang tab <strong>Giao diện</strong> để tùy chỉnh màu sắc, ngưỡng cảnh báo, phông chữ; chuyển sang tab <strong>Cài đặt</strong> để đặt ngưỡng tự động dọn RAM khi vượt %, tự dọn định kỳ, hoặc dùng phím tắt toàn cục <code>Ctrl + F1</code>.</span><span class="en">Switch to <strong>Appearance</strong> to configure icon colors and warning thresholds; switch to <strong>Settings</strong> to set auto-clean threshold %, periodic interval, or global hotkey <code>Ctrl + F1</code>.</span></div>
-            </div>
-          </div>
-          <div class="acc-note note-green vi"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-              class="acc-note-icon">
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg><span>Thu nhỏ về khay hệ thống với biểu tượng hiển thị phần trăm RAM thực tế theo thời gian thực (chiếm dưới 2 MB RAM khi chạy ngầm).</span></div>
-          <div class="acc-note note-green en"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-              class="acc-note-icon">
-              <circle cx="12" cy="12" r="10" />
-              <path d="m9 12 2 2 4-4" />
-            </svg><span>Minimizes to the system tray with a live percentage icon (uses under 2 MB RAM in the background).</span></div>
-        </div>
       </div>
     </div>
   </div>
@@ -5334,7 +3910,7 @@
           </svg></div>
         <div class="req-label vi">DUNG LƯỢNG</div>
         <div class="req-label en">FILE SIZE</div>
-        <div class="req-val" id="req-size">~69 KB</div>
+        <div class="req-val" id="req-size">~437 KB</div>
       </div>
     </div>
   </section>
@@ -5354,46 +3930,17 @@
               <path d="m7 11 2-2-2-2" />
               <path d="M11 13h4" />
               <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
-            </svg> WCaO_TUI.bat</div>
-          <div class="dl-meta">Version <span class="cur-ver-val">6.2.0</span> · Batch Script<br>Windows 10/11 · <span class="tui-size-val">~69 KB</span>
+            </svg> WCaO.bat</div>
+          <div class="dl-meta"><span class="vi">Phiên bản</span><span class="en">Version</span> <span class="cur-ver-val">6.3.2</span> · Batch Script<br>Windows 10/11 · <span class="wcao-size-val">~437 KB</span>
             (Dual-Pane &amp; Mouse)</div>
         </div>
-        <a href="https://github.com/SpaceheroVN/WCaO/releases/latest/download/WCaO_TUI.bat" class="dl-btn" id="tui-dl-btn" target="_blank" rel="noopener noreferrer">
+        <a href="https://github.com/SpaceheroVN/WCaO/releases/latest/download/WCaO.bat" class="dl-btn" id="wcao-dl-btn" target="_blank" rel="noopener noreferrer">
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 15V3" />
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
             <path d="m7 10 5 5 5-5" />
-          </svg> <span class="vi">TẢI WCaO_TUI.BAT</span><span class="en">DOWNLOAD WCaO_TUI.BAT</span>
-        </a>
-      </div>
-
-      <div class="download-box">
-        <div class="dl-info">
-          <div class="dl-name"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
-              fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2" y="6" width="20" height="10" rx="2" stroke="#00d2ff" />
-              <path d="M2 11h1.5" stroke="#00d2ff" />
-              <path d="M20.5 11H22" stroke="#00d2ff" />
-              <path d="M8 12v-2" stroke="#ef4444" />
-              <path d="M12 12v-2" stroke="#fbbf24" />
-              <path d="M16 12v-2" stroke="#22c55e" />
-              <path d="M4 18v-2" stroke="#00d2ff" />
-              <path d="M8 18v-2" stroke="#00d2ff" />
-              <path d="M12 18v-2" stroke="#00d2ff" />
-              <path d="M16 18v-2" stroke="#00d2ff" />
-              <path d="M20 18v-2" stroke="#00d2ff" />
-            </svg> WCaO_RAM.exe</div>
-          <div class="dl-meta">C++20 Native Engine · Standalone Booster<br>Windows 10/11 · <span class="ram-size-val">~390 KB</span> (Kernel Direct)</div>
-        </div>
-        <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_RAM/WCaO_RAM.exe"
-          class="dl-btn" style="background:#00d2ff; color:#09090b;">
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 15V3" />
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="m7 10 5 5 5-5" />
-          </svg> <span class="vi">TẢI WCaO_RAM.EXE</span><span class="en">DOWNLOAD WCaO_RAM.EXE</span>
+          </svg> <span class="vi">TẢI WCaO.BAT</span><span class="en">DOWNLOAD WCaO.BAT</span>
         </a>
       </div>
       <div class="warn-box" style="display:flex; align-items:flex-start; gap:10px;">
@@ -5421,9 +3968,9 @@
       </svg> WC<span class="lo-a">a</span>O</div>
     <ul class="footer-links">
       <li><a href="https://github.com/SpaceheroVN/WCaO" target="_blank">GitHub</a></li>
-      <li><a href="https://github.com/SpaceheroVN/WCaO/releases" target="_blank">Releases</a>
+      <li><a href="https://github.com/SpaceheroVN/WCaO/releases" target="_blank"><span class="vi">Phát hành</span><span class="en">Releases</span></a>
       </li>
-      <li><a href="https://github.com/SpaceheroVN/WCaO/issues" target="_blank">Report Bug</a>
+      <li><a href="https://github.com/SpaceheroVN/WCaO/issues" target="_blank"><span class="vi">Báo lỗi</span><span class="en">Report Bug</span></a>
       </li>
     </ul>
     <div class="footer-copy">© 2026 SpaceheroVN - MIT LICENSE</div>
@@ -5431,10 +3978,35 @@
 
   <script>
     (function () {
+      let isScrolling = false;
+      let scrollIdleTimer = null;
+      let smoothScrollRaf = null;
+      let resumeParticlesFn = null;
+
+      function markScrolling() {
+        isScrolling = true;
+        if (scrollIdleTimer) clearTimeout(scrollIdleTimer);
+        scrollIdleTimer = setTimeout(() => {
+          isScrolling = false;
+          scrollIdleTimer = null;
+          if (resumeParticlesFn) resumeParticlesFn();
+        }, 150);
+      }
+
+      function cancelSmoothScroll() {
+        if (smoothScrollRaf) {
+          cancelAnimationFrame(smoothScrollRaf);
+          smoothScrollRaf = null;
+        }
+      }
+
       function smoothScrollTo(targetY, duration = 280) {
+        cancelSmoothScroll();
         const startY = window.pageYOffset || document.documentElement.scrollTop;
         const distance = targetY - startY;
+        if (Math.abs(distance) < 1) return;
         let startTime = null;
+        markScrolling();
 
         function easeInOutCubic(t) {
           return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -5449,14 +4021,21 @@
           window.scrollTo(0, startY + distance * easeProgress);
 
           if (timeElapsed < duration) {
-            requestAnimationFrame(animation);
+            markScrolling();
+            smoothScrollRaf = requestAnimationFrame(animation);
+          } else {
+            smoothScrollRaf = null;
           }
         }
 
-        requestAnimationFrame(animation);
+        smoothScrollRaf = requestAnimationFrame(animation);
       }
 
+      window.addEventListener('wheel', cancelSmoothScroll, { passive: true });
+      window.addEventListener('touchstart', cancelSmoothScroll, { passive: true });
+
       (function initSmoothScroll() {
+        const navEl = document.getElementById('main-nav');
         document.querySelectorAll('a[href^="#"]').forEach(anchor => {
           anchor.addEventListener('click', function (e) {
             const targetId = this.getAttribute('href');
@@ -5470,13 +4049,13 @@
             const targetElement = document.querySelector(targetId);
             if (targetElement) {
               e.preventDefault();
-              const navHeight = document.getElementById('main-nav')?.offsetHeight || 70;
-              const targetPosition = Math.max(0, targetElement.getBoundingClientRect().top + window.pageYOffset - navHeight);
-              smoothScrollTo(targetPosition, 280);
               const menu = document.getElementById('mobile-menu');
               if (menu && menu.classList.contains('open')) {
                 toggleMobileMenu();
               }
+              const navHeight = navEl ? navEl.offsetHeight : 70;
+              const targetPosition = Math.max(0, targetElement.getBoundingClientRect().top + window.pageYOffset - navHeight);
+              smoothScrollTo(targetPosition, 280);
             }
           });
         });
@@ -5490,6 +4069,11 @@
         let glowRaf = null;
 
         function animateGlow() {
+          if (isScrolling) {
+            isMoving = false;
+            glowRaf = null;
+            return;
+          }
           const dx = tx - cx;
           const dy = ty - cy;
           cx += dx * 0.32;
@@ -5507,7 +4091,7 @@
         document.addEventListener('mousemove', e => {
           tx = e.clientX;
           ty = e.clientY;
-          if (!isMoving) {
+          if (!isMoving && !isScrolling) {
             isMoving = true;
             if (!glowRaf) glowRaf = requestAnimationFrame(animateGlow);
           }
@@ -5516,20 +4100,44 @@
 
       (function () {
         const nav = document.getElementById('main-nav');
-        window.addEventListener('scroll', () => nav.classList.toggle('scrolled', window.scrollY > 60), { passive: true });
+        const menu = document.getElementById('mobile-menu');
+        const hamburger = document.getElementById('nav-hamburger');
+        let lastScrolled = null;
+        let scrollRaf = null;
+
+        function onScrollFrame() {
+          scrollRaf = null;
+          const isScrolled = window.scrollY > 60;
+          if (nav && isScrolled !== lastScrolled) {
+            lastScrolled = isScrolled;
+            nav.classList.toggle('scrolled', isScrolled);
+          }
+          if (menu && menu.classList.contains('open')) {
+            menu.classList.remove('open');
+            if (hamburger) hamburger.classList.remove('open');
+            document.body.style.overflow = '';
+          }
+        }
+
+        window.addEventListener('scroll', () => {
+          markScrolling();
+          if (!scrollRaf) {
+            scrollRaf = requestAnimationFrame(onScrollFrame);
+          }
+        }, { passive: true });
       })();
 
       (function () {
         const canvas = document.getElementById('particles-canvas');
         if (!canvas || window.innerWidth <= 640) return;
         const ctx = canvas.getContext('2d');
-        let W, H, particles = [];
+        let canvasWidth, canvasHeight, particles = [];
         let isVisible = true;
         let particleRaf = null;
 
         function resize() {
-          W = canvas.width = window.innerWidth;
-          H = canvas.height = window.innerHeight;
+          canvasWidth = canvas.width = window.innerWidth;
+          canvasHeight = canvas.height = window.innerHeight;
         }
         window.addEventListener('resize', resize, { passive: true });
         resize();
@@ -5537,8 +4145,8 @@
         const COLORS = ['rgba(52,211,153,', 'rgba(34,211,238,', 'rgba(96,165,250,', 'rgba(251,191,36,'];
         function randomParticle() {
           return {
-            x: Math.random() * W,
-            y: Math.random() * H + H,
+            x: Math.random() * canvasWidth,
+            y: Math.random() * canvasHeight + canvasHeight,
             r: Math.random() * 1.4 + .4,
             speed: Math.random() * .4 + .15,
             opacity: Math.random() * .5 + .2,
@@ -5548,16 +4156,16 @@
         }
         for (let i = 0; i < 60; i++) {
           const p = randomParticle();
-          p.y = Math.random() * H;
+          p.y = Math.random() * canvasHeight;
           particles.push(p);
         }
 
         function tick() {
-          if (!isVisible || document.hidden) {
+          if (!isVisible || document.hidden || isScrolling) {
             particleRaf = null;
             return;
           }
-          ctx.clearRect(0, 0, W, H);
+          ctx.clearRect(0, 0, canvasWidth, canvasHeight);
           particles.forEach((p, i) => {
             p.y -= p.speed;
             p.x += p.drift;
@@ -5571,11 +4179,17 @@
           particleRaf = requestAnimationFrame(tick);
         }
 
+        resumeParticlesFn = function () {
+          if (isVisible && !document.hidden && !isScrolling && !particleRaf) {
+            particleRaf = requestAnimationFrame(tick);
+          }
+        };
+
         const heroEl = document.querySelector('.hero');
         if ('IntersectionObserver' in window && heroEl) {
           const observer = new IntersectionObserver(entries => {
             isVisible = entries[0].isIntersecting;
-            if (isVisible && !particleRaf && !document.hidden) {
+            if (isVisible && !particleRaf && !document.hidden && !isScrolling) {
               particleRaf = requestAnimationFrame(tick);
             }
           }, { threshold: 0.05 });
@@ -5585,7 +4199,7 @@
         }
 
         document.addEventListener('visibilitychange', () => {
-          if (!document.hidden && isVisible && !particleRaf) {
+          if (!document.hidden && isVisible && !isScrolling && !particleRaf) {
             particleRaf = requestAnimationFrame(tick);
           }
         });
@@ -5605,7 +4219,6 @@
           sfxClick.currentTime = 0;
           sfxClick.volume = 0.36;
           sfxClick.play().catch(() => { });
-          window._playClick = playClick;
         }
         const hoverTargets = document.querySelectorAll('a, button, .feature-card, .req-card, .stat-item, .acc-header, summary');
         const clickTargets = document.querySelectorAll('a, button, .feature-card, .acc-header, summary');
@@ -5616,15 +4229,10 @@
           }, { passive: true });
         });
         clickTargets.forEach(el => {
-          el.addEventListener('mousedown', (e) => {
+          el.addEventListener('mousedown', () => {
             if (el.classList.contains('active') && (el.classList.contains('tab-btn') || el.closest('.lang-btn'))) return;
             playClick();
-            el.classList.remove('click-flash');
-            requestAnimationFrame(() => {
-              el.classList.add('click-flash');
-              setTimeout(() => el.classList.remove('click-flash'), 350);
-            });
-          });
+          }, { passive: true });
         });
       })();
 
@@ -5642,14 +4250,14 @@
         }, { passive: true });
       });
 
-      let _tabCurrent = 0;
-      window._isTabDragging = false;
+      let activeTabIndex = 0;
+      let isTabDragging = false;
 
       function switchTab(i) {
-        if (window._isTabDragging) return;
-        if (i === _tabCurrent) return;
+        if (isTabDragging) return;
+        if (i === activeTabIndex) return;
 
-        const dir = i > _tabCurrent ? 1 : -1;
+        const dir = i > activeTabIndex ? 1 : -1;
         const btns = document.querySelectorAll('.tab-btn');
         const panes = document.querySelectorAll('.tab-pane');
         btns.forEach((b, j) => b.classList.toggle('active', i === j));
@@ -5695,7 +4303,7 @@
         };
         requestAnimationFrame(animateScroll);
 
-        _tabCurrent = i;
+        activeTabIndex = i;
       }
       window.switchTab = switchTab;
 
@@ -5708,7 +4316,7 @@
 
         tabBar.addEventListener('mousedown', (e) => {
           isDown = true;
-          window._isTabDragging = false;
+          isTabDragging = false;
           tabBar.classList.add('is-dragging');
           startX = e.pageX - tabBar.offsetLeft;
           scrollLeft = tabBar.scrollLeft;
@@ -5723,7 +4331,7 @@
           isDown = false;
           tabBar.classList.remove('is-dragging');
           setTimeout(() => {
-            window._isTabDragging = false;
+            isTabDragging = false;
           }, 50);
         });
 
@@ -5733,7 +4341,7 @@
           const walk = (x - startX);
 
           if (Math.abs(walk) > 15) {
-            window._isTabDragging = true;
+            isTabDragging = true;
             e.preventDefault();
             tabBar.scrollLeft = scrollLeft - walk * 1.5;
           }
@@ -5755,14 +4363,14 @@
           const version = data.tag_name ? data.tag_name.replace(/^v/, '') : null;
 
           if (version) {
-            // Dọn dẹp các nút tải thừa hoặc rỗng nếu có do Live Preview cache
+            // Remove empty or duplicate download buttons left by stale preview caches
             document.querySelectorAll('.dl-btn').forEach(btn => {
               if (!btn.textContent.trim() && !btn.querySelector('svg')) {
                 btn.remove();
               }
             });
 
-            // 1. Cập nhật số phiên bản đồng bộ toàn trang
+            // 1. Sync release version labels across the page
             document.querySelectorAll('.cur-ver-val').forEach(el => el.textContent = version);
             const statVer = document.getElementById('stat-version');
             if (statVer) statVer.textContent = version;
@@ -5773,30 +4381,30 @@
             const vtag = document.querySelector('.version-tag');
             if (vtag) vtag.innerHTML = `<span class="vi">// PHIÊN BẢN ${version} &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span><span class="en">// RELEASE ${version} &nbsp;·&nbsp; WINDOWS 10 / 11 &nbsp;·&nbsp; BATCH SCRIPT</span>`;
 
-            // 2. Lấy asset tệp script .bat (WCaO_TUI.bat hoặc WCaO.bat) từ GitHub Release mới nhất
+            // 2. Resolve WCaO.bat asset metadata from the latest GitHub release
             const assetBat = data.assets?.find(a => a.name.endsWith('.bat'));
             if (assetBat) {
               const batKB = Math.round(assetBat.size / 1024);
-              document.querySelectorAll('.tui-size-val').forEach(el => el.textContent = `~${batKB} KB`);
+              document.querySelectorAll('.wcao-size-val').forEach(el => el.textContent = `~${batKB} KB`);
               const statSize = document.getElementById('stat-size');
               if (statSize) statSize.textContent = `~${batKB} KB`;
               
-              // Dung lượng tại mục Yêu cầu hệ thống lấy chính xác theo tệp .bat release về
+              // Match system requirements size label to the released .bat asset size
               const reqSize = document.getElementById('req-size');
               if (reqSize) reqSize.textContent = `~${batKB} KB`;
 
-              // Cập nhật liên kết tải trực tiếp tệp script .bat từ GitHub Release
-              const tuiDlBtn = document.getElementById('tui-dl-btn');
-              if (tuiDlBtn) tuiDlBtn.setAttribute('href', assetBat.browser_download_url);
+              // Update direct .bat download links from GitHub Release
+              const wcaoDlBtn = document.getElementById('wcao-dl-btn');
+              if (wcaoDlBtn) wcaoDlBtn.setAttribute('href', assetBat.browser_download_url);
               document.querySelectorAll('a[href*="/releases/download/"][href$=".bat"]').forEach(a => a.href = assetBat.browser_download_url);
               const navDl = document.querySelector('.nav-dl');
               if (navDl) navDl.setAttribute('href', assetBat.browser_download_url);
               const heroDl = document.getElementById('hero-dl-btn');
               if (heroDl) heroDl.setAttribute('href', assetBat.browser_download_url);
             } else {
-              const fallbackUrl = `https://github.com/SpaceheroVN/WCaO/releases/download/v${version}/WCaO_TUI.bat`;
-              const tuiDlBtn = document.getElementById('tui-dl-btn');
-              if (tuiDlBtn) tuiDlBtn.setAttribute('href', fallbackUrl);
+              const fallbackUrl = `https://github.com/SpaceheroVN/WCaO/releases/download/v${version}/WCaO.bat`;
+              const wcaoDlBtn = document.getElementById('wcao-dl-btn');
+              if (wcaoDlBtn) wcaoDlBtn.setAttribute('href', fallbackUrl);
             }
           }
         } catch (e) {
@@ -5853,27 +4461,21 @@
       }
       window.toggleMobileMenu = toggleMobileMenu;
 
-      window.addEventListener('scroll', () => {
-        const menu = document.getElementById('mobile-menu');
-        if (menu && menu.classList.contains('open')) {
-          menu.classList.remove('open');
-          document.getElementById('nav-hamburger').classList.remove('open');
-          document.body.style.overflow = '';
-        }
-      }, { passive: true });
-
       function setLang(l, isInit = false) {
         if (!isInit && document.documentElement.className === 'lang-' + l) return;
         document.documentElement.className = 'lang-' + l;
         document.getElementById('btn-vi').className = l === 'vi' ? 'active' : '';
         document.getElementById('btn-en').className = l === 'en' ? 'active' : '';
         localStorage.setItem('wcao-lang', l);
+        document.querySelectorAll('[data-title-vi][data-title-en]').forEach(el => {
+          el.setAttribute('title', l === 'vi' ? el.getAttribute('data-title-vi') : el.getAttribute('data-title-en'));
+        });
         setTimeout(function () {
           var btns = document.querySelectorAll('.tab-btn');
           var slider = document.querySelector('.tab-slider');
-          if (slider && typeof _tabCurrent !== 'undefined' && btns[_tabCurrent]) {
-            slider.style.left = btns[_tabCurrent].offsetLeft + 'px';
-            slider.style.width = btns[_tabCurrent].offsetWidth + 'px';
+          if (slider && typeof activeTabIndex !== 'undefined' && btns[activeTabIndex]) {
+            slider.style.left = btns[activeTabIndex].offsetLeft + 'px';
+            slider.style.width = btns[activeTabIndex].offsetWidth + 'px';
           }
         }, 60);
         if (isInit) return;
@@ -5882,20 +4484,20 @@
         function scrambleText(el, origHTML) {
           const origText = el.textContent;
           if (origText.length > 45 || el.children.length > 0) return;
-          if (el._scrambleInt) clearInterval(el._scrambleInt);
+          if (el.scrambleIntervalId) clearInterval(el.scrambleIntervalId);
           let iter = 0;
           const step = Math.max(1, origText.length / 10);
           el.style.width = el.getBoundingClientRect().width + 'px';
           el.style.whiteSpace = 'nowrap';
           el.style.overflow = 'hidden';
-          el._scrambleInt = setInterval(() => {
+          el.scrambleIntervalId = setInterval(() => {
             el.textContent = origText.split('').map((c, i) => {
               if (c === ' ' || c === '\n') return c;
               return i < iter ? origText[i] : chars[Math.floor(Math.random() * chars.length)];
             }).join('');
             if (iter >= origText.length) {
-              clearInterval(el._scrambleInt);
-              delete el._scrambleInt;
+              clearInterval(el.scrambleIntervalId);
+              delete el.scrambleIntervalId;
               el.innerHTML = origHTML;
               el.style.width = '';
               el.style.whiteSpace = '';
@@ -5933,9 +4535,6 @@
 
         fetchLatestRelease();
 
-        const terminalLine = document.querySelector('.t-line:last-child');
-        if (terminalLine) terminalLine.classList.add('typewriter-fx');
-
         // =========================================================================
         // TUI SIMULATOR CONTROLLER
         // =========================================================================
@@ -5946,7 +4545,6 @@
           var leftTitle = document.getElementById('tui-left-title');
           var backBtn = document.getElementById('tui-back-btn');
           var logContent = document.getElementById('tui-log-content');
-          var clearLogBtn = document.getElementById('tui-clear-log-btn');
           var driveBtn = document.getElementById('tui-drive-btn');
           var adminBtn = document.getElementById('tui-admin-btn');
           var expertBtn = document.getElementById('tui-expert-btn');
@@ -5966,7 +4564,7 @@
           var winMin = document.getElementById('tui-win-min');
           var winMax = document.getElementById('tui-win-max');
           var winClose = document.getElementById('tui-win-close');
-          var tuiWindow = document.getElementById('wcao-tui-app');
+          var tuiWindow = document.getElementById('wcao-app');
 
           if (!menuList || !logContent) return;
 
@@ -5976,6 +4574,7 @@
           var isExpert = false;
           var isRunningAction = false;
           var actionTimer = null;
+          var expertWarnTimer = null;
           var spinInterval = null;
           var spinChars = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
           var spinIdx = 0;
@@ -6034,10 +4633,9 @@
               items: [
                 { key: '1', vi: '[1] Hệ thống & Bản quyền', en: '[1] System & License Info', color: 'color-blue', type: 'action', action: 'SYSINFO' },
                 { key: '2', vi: '[2] Đóng ứng dụng bị treo [i]', en: '[2] Kill Frozen Tasks [i]', color: 'color-blue', requireExpert: true, type: 'action', action: 'KILLTASKS' },
-                { key: '3', vi: '[3] Quản lý RAM', en: '[3] RAM Management', color: 'color-blue', type: 'action', action: 'RAMTRAY' },
-                { key: '4', vi: '[4] Khởi động lại Explorer', en: '[4] Restart Windows Explorer', color: 'color-blue', type: 'action', action: 'RESTARTEXP' },
-                { key: '5', vi: '[5] Mạng & Wi-Fi', en: '[5] Network & Wi-Fi', color: 'color-blue', type: 'action', action: 'NETWORK' },
-                { key: '6', vi: '[6] Tắt màn hình', en: '[6] Turn Off Screen', color: 'color-blue', type: 'action', action: 'SCREENOFF' }
+                { key: '3', vi: '[3] Khởi động lại Explorer', en: '[3] Restart Windows Explorer', color: 'color-blue', type: 'action', action: 'RESTARTEXP' },
+                { key: '4', vi: '[4] Mạng & Wi-Fi', en: '[4] Network & Wi-Fi', color: 'color-blue', type: 'action', action: 'NETWORK' },
+                { key: '5', vi: '[5] Tắt màn hình', en: '[5] Turn Off Screen', color: 'color-blue', type: 'action', action: 'SCREENOFF' }
               ]
             },
             ADV_TOOLS: {
@@ -6059,7 +4657,7 @@
               nameVi: 'Dọn dẹp nhanh',
               nameEn: 'Quick Cleanup',
               steps: [
-                { vi: '[INFO] Đang quét các thư mục tạm (%TEMP%, Windows\\Temp)...', en: '[INFO] Scanning user & Windows temporary directories...', tag: '&', logVi: 'Quét tìm thấy 1,428 tệp rác trên ổ ' + selectedDrive, logEn: 'Found 1,428 temp files on drive ' + selectedDrive, col: 'color-magenta' },
+                { vi: '[INFO] Đang quét các thư mục tạm (%TEMP%, Windows\\Temp)...', en: '[INFO] Scanning user & Windows temporary directories...', tag: '&', logVi: 'Quét tìm thấy 1,428 tệp rác trên ổ {DRIVE}', logEn: 'Found 1,428 temp files on drive {DRIVE}', col: 'color-magenta' },
                 { vi: '[INFO] Dọn dẹp bộ nhớ đệm trình duyệt & thumbnail cache...', en: '[INFO] Purging browser cache & thumbnail cache...', tag: '+', logVi: 'Đã giải phóng an toàn 845 MB dung lượng ổ đĩa.', logEn: 'Safely freed 845 MB of storage space.', col: 'color-green' },
                 { vi: '[OK] Tái tạo bộ đệm biểu tượng hệ thống thành công.', en: '[OK] Rebuilt system icon & thumbnail cache.', tag: '+', logVi: 'Làm mới bộ nhớ đệm Windows Shell.', logEn: 'Refreshed Windows Shell cache.', col: 'color-green' },
                 { vi: '[OK] Hoàn tất Dọn dẹp nhanh!', en: '[OK] Quick Cleanup completed successfully!', tag: 'OK', logVi: 'Hoàn tất dọn dẹp nhanh. Hệ thống đã sạch sẽ!', logEn: 'Quick Cleanup finished. System is clean!', col: 'color-green' }
@@ -6070,7 +4668,7 @@
               nameEn: 'Deep Cleanup (Admin)',
               steps: [
                 { vi: '[AUTH] Xác thực quyền Quản trị viên cấp cao...', en: '[AUTH] Authenticating Elevated Admin privilege...', tag: '&', logVi: 'Xác thực NT AUTHORITY\\SYSTEM thành công.', logEn: 'NT AUTHORITY\\SYSTEM authenticated.', col: 'color-magenta' },
-                { vi: '[INFO] Chạy DISM StartComponentCleanup trên ổ ' + selectedDrive + '...', en: '[INFO] Running DISM StartComponentCleanup on drive ' + selectedDrive + '...', tag: '+', logVi: 'Thu hồi 2.85 GB dung lượng kho lưu trữ WinSxS.', logEn: 'Reclaimed 2.85 GB from WinSxS Component Store.', col: 'color-green' },
+                { vi: '[INFO] Chạy DISM StartComponentCleanup trên ổ {DRIVE}...', en: '[INFO] Running DISM StartComponentCleanup on drive {DRIVE}...', tag: '+', logVi: 'Thu hồi 2.85 GB dung lượng kho lưu trữ WinSxS.', logEn: 'Reclaimed 2.85 GB from WinSxS Component Store.', col: 'color-green' },
                 { vi: '[INFO] Xóa Crash Dumps, Memory.dmp & Windows Event Logs...', en: '[INFO] Purging memory dumps & crash event logs...', tag: '+', logVi: 'Xóa sạch các tệp ghi lỗi hệ thống cũ.', logEn: 'Purged system error log files.', col: 'color-green' },
                 { vi: '[OK] Hoàn tất Dọn dẹp sâu!', en: '[OK] Deep Cleanup finished 100%!', tag: 'OK', logVi: 'Dọn dẹp sâu hoàn tất 100%. Ổ đĩa đã được tối ưu tối đa.', logEn: 'Deep Cleanup finished. Disk fully optimized.', col: 'color-green' }
               ]
@@ -6080,8 +4678,8 @@
               nameEn: 'Auto Maintenance 1-Click',
               steps: [
                 { vi: '[INFO] [1/3] Quét & dọn dẹp toàn bộ tệp tạm...', en: '[INFO] [1/3] Purging temporary files system-wide...', tag: '&', logVi: 'Dọn sạch 1.2 GB tệp rác hệ thống và cache.', logEn: 'Cleaned 1.2 GB junk files and cache.', col: 'color-magenta' },
-                { vi: '[INFO] [2/3] Gọi động cơ WCaO RAM giải phóng bộ nhớ...', en: '[INFO] [2/3] Triggering WCaO RAM Engine...', tag: '+', logVi: 'Đã giải phóng Standby List và thu gọn Working Sets.', logEn: 'Standby List purged; working sets trimmed.', col: 'color-green' },
-                { vi: '[INFO] [3/3] Tối ưu hóa chỉ mục tìm kiếm và độ trễ I/O...', en: '[INFO] [3/3] Optimizing search index & I/O latency...', tag: '+', logVi: 'Tối ưu độ trễ ổ đĩa thành công.', logEn: 'Disk I/O latency optimized.', col: 'color-green' },
+                { vi: '[INFO] [2/3] Thực thi DISM & SFC sửa chữa hệ thống...', en: '[INFO] [2/3] Running DISM & SFC system repair...', tag: '+', logVi: 'Khôi phục kho thành phần Windows và xác minh tệp hệ thống.', logEn: 'Repaired Windows Component Store and verified system files.', col: 'color-green' },
+                { vi: '[INFO] [3/3] Xóa bộ đệm Windows Update...', en: '[INFO] [3/3] Clearing Windows Update cache...', tag: '+', logVi: 'Đã làm sạch bộ đệm tải về SoftwareDistribution.', logEn: 'Purged SoftwareDistribution download cache.', col: 'color-green' },
                 { vi: '[OK] Tự động bảo trì hoàn tất 100%!', en: '[OK] Auto maintenance completed 100%!', tag: 'OK', logVi: 'Bảo trì hoàn tất. Hệ thống ở trạng thái tối ưu nhất.', logEn: 'Maintenance complete. System at peak performance.', col: 'color-green' }
               ]
             },
@@ -6089,16 +4687,16 @@
               nameVi: 'Kiểm tra ổ đĩa',
               nameEn: 'Check Disk Integrity',
               steps: [
-                { vi: '[INFO] Đang quét hệ thống tệp NTFS trên ổ ' + selectedDrive + '...', en: '[INFO] Scanning NTFS file system on ' + selectedDrive + '...', tag: '&', logVi: 'Chạy kiểm tra chkdsk ở chế độ an toàn.', logEn: 'Running read-only chkdsk on ' + selectedDrive, col: 'color-magenta' },
-                { vi: '[OK] Bảng Master File Table (MFT) toàn vẹn. Không có lỗi!', en: '[OK] Master File Table (MFT) healthy. Zero bad sectors!', tag: 'OK', logVi: 'Ổ đĩa ' + selectedDrive + ' hoàn toàn khỏe mạnh.', logEn: 'Drive ' + selectedDrive + ' is healthy.', col: 'color-green' }
+                { vi: '[INFO] Đang quét hệ thống tệp NTFS trên ổ {DRIVE}...', en: '[INFO] Scanning NTFS file system on {DRIVE}...', tag: '&', logVi: 'Chạy kiểm tra chkdsk ở chế độ an toàn.', logEn: 'Running read-only chkdsk on {DRIVE}', col: 'color-magenta' },
+                { vi: '[OK] Bảng Master File Table (MFT) toàn vẹn. Không có lỗi!', en: '[OK] Master File Table (MFT) healthy. Zero bad sectors!', tag: 'OK', logVi: 'Ổ đĩa {DRIVE} hoàn toàn khỏe mạnh.', logEn: 'Drive {DRIVE} is healthy.', col: 'color-green' }
               ]
             },
             DEFRAG: {
               nameVi: 'Tối ưu & Chống phân mảnh',
               nameEn: 'Defrag / Trim Drive',
               steps: [
-                { vi: '[INFO] Gửi lệnh TRIM tối ưu hóa ổ SSD ' + selectedDrive + '...', en: '[INFO] Sending TRIM command to SSD ' + selectedDrive + '...', tag: '&', logVi: 'Thực thi tối ưu hóa phân vùng SSD.', logEn: 'Executed SSD partition re-trim.', col: 'color-magenta' },
-                { vi: '[OK] Tối ưu hóa ổ đĩa hoàn tất!', en: '[OK] Drive optimization complete!', tag: 'OK', logVi: 'Đã tối ưu tốc độ đọc ghi ổ ' + selectedDrive, logEn: 'Drive I/O throughput optimized.', col: 'color-green' }
+                { vi: '[INFO] Gửi lệnh TRIM tối ưu hóa ổ SSD {DRIVE}...', en: '[INFO] Sending TRIM command to SSD {DRIVE}...', tag: '&', logVi: 'Thực thi tối ưu hóa phân vùng SSD.', logEn: 'Executed SSD partition re-trim.', col: 'color-magenta' },
+                { vi: '[OK] Tối ưu hóa ổ đĩa hoàn tất!', en: '[OK] Drive optimization complete!', tag: 'OK', logVi: 'Đã tối ưu tốc độ đọc ghi ổ {DRIVE}', logEn: 'Drive I/O throughput optimized.', col: 'color-green' }
               ]
             },
             EDGEFIX: {
@@ -6147,14 +4745,6 @@
               steps: [
                 { vi: '[INFO] Quét các tiến trình ở trạng thái Not Responding...', en: '[INFO] Scanning processes in Not Responding state...', tag: '&', logVi: 'taskkill.exe /F /FI "STATUS eq NOT RESPONDING"', logEn: 'taskkill.exe /F /FI "STATUS eq NOT RESPONDING"', col: 'color-magenta' },
                 { vi: '[OK] Không phát hiện ứng dụng nào bị treo cứng.', en: '[OK] Zero frozen processes found.', tag: 'OK', logVi: 'Hệ điều hành đang vận hành ổn định.', logEn: 'Operating system running stably.', col: 'color-green' }
-              ]
-            },
-            RAMTRAY: {
-              nameVi: 'Quản lý RAM',
-              nameEn: 'RAM Management',
-              steps: [
-                { vi: '[INFO] Gọi công cụ giám sát bộ nhớ WCaO RAM Native Engine...', en: '[INFO] Calling WCaO RAM Native Engine...', tag: '&', logVi: 'Khởi động bộ quản lý khay hệ thống WCaO RAM.', logEn: 'Started WCaO RAM tray manager.', col: 'color-magenta' },
-                { vi: '[OK] WCaO RAM đang chạy và giám sát bộ nhớ.', en: '[OK] WCaO RAM is active in tray.', tag: 'OK', logVi: 'Bộ nhớ RAM được tối ưu liên tục.', logEn: 'RAM continuously monitored.', col: 'color-green' }
               ]
             },
             RESTARTEXP: {
@@ -6217,8 +4807,8 @@
               nameVi: 'Xóa thư mục Windows.old',
               nameEn: 'Remove Windows.old',
               steps: [
-                { vi: '[INFO] Quét thư mục Windows.old trên ổ ' + selectedDrive + '...', en: '[INFO] Scanning for Windows.old on drive ' + selectedDrive + '...', tag: '&', logVi: 'Kiểm tra quyền truy cập thư mục nâng cấp cũ.', logEn: 'Checking access rights for previous install folder.', col: 'color-magenta' },
-                { vi: '[OK] Hoàn tất dọn dẹp các tệp cài đặt Windows cũ!', en: '[OK] Cleaned previous Windows installation files!', tag: 'OK', logVi: 'Thu hồi lên tới 15 - 25 GB dung lượng ổ C:.', logEn: 'Reclaimed up to 15 - 25 GB on drive C:.', col: 'color-green' }
+                { vi: '[INFO] Quét thư mục Windows.old trên ổ {DRIVE}...', en: '[INFO] Scanning for Windows.old on drive {DRIVE}...', tag: '&', logVi: 'Kiểm tra quyền truy cập thư mục nâng cấp cũ.', logEn: 'Checking access rights for previous install folder.', col: 'color-magenta' },
+                { vi: '[OK] Hoàn tất dọn dẹp các tệp cài đặt Windows cũ!', en: '[OK] Cleaned previous Windows installation files!', tag: 'OK', logVi: 'Thu hồi lên tới 15 - 25 GB dung lượng ổ {DRIVE}.', logEn: 'Reclaimed up to 15 - 25 GB on drive {DRIVE}.', col: 'color-green' }
               ]
             },
             WINGET: {
@@ -6271,11 +4861,12 @@
             isRunningAction = false;
             stopSpinner();
 
+            var maxKey = def.items.length;
             var cleanTitle = (viMode ? def.titleVi : def.titleEn).replace(/\s*-\s*WCaO.*/, '');
             actState.textContent = '[' + (viMode ? 'Chờ' : 'Idle') + '] ' + cleanTitle;
             footerText.innerHTML = (viMode ?
-              'Chọn: 1-6 &nbsp;&nbsp;|&nbsp;&nbsp; Trở về: ESC &nbsp;&nbsp;|&nbsp;&nbsp; Cuộn: Lăn chuột' :
-              'Select: 1-6 &nbsp;&nbsp;|&nbsp;&nbsp; Back: ESC &nbsp;&nbsp;|&nbsp;&nbsp; Scroll: Mouse Wheel');
+              'Chọn: 1-' + maxKey + ' &nbsp;&nbsp;|&nbsp;&nbsp; Trở về: ESC &nbsp;&nbsp;|&nbsp;&nbsp; Cuộn: Lăn chuột' :
+              'Select: 1-' + maxKey + ' &nbsp;&nbsp;|&nbsp;&nbsp; Back: ESC &nbsp;&nbsp;|&nbsp;&nbsp; Scroll: Mouse Wheel');
           }
 
           function handleItemClick(item) {
@@ -6289,11 +4880,17 @@
                 'color-yellow'
               );
               actState.textContent = '[' + (viMode ? 'Yêu cầu Chuyên gia' : 'Expert Mode Required') + ']';
-              setTimeout(function () {
-                if (!isRunningAction) {
+              if (expertWarnTimer) {
+                clearTimeout(expertWarnTimer);
+                expertWarnTimer = null;
+              }
+              expertWarnTimer = setTimeout(function () {
+                expertWarnTimer = null;
+                if (!isRunningAction && menuList.style.display !== 'none') {
+                  var currVi = isVi();
                   var def = menuDefs[currentMenu];
-                  var clean = (viMode ? def.titleVi : def.titleEn).replace(/\s*-\s*WCaO.*/, '');
-                  actState.textContent = '[' + (viMode ? 'Chờ' : 'Idle') + '] ' + clean;
+                  var clean = (currVi ? def.titleVi : def.titleEn).replace(/\s*-\s*WCaO.*/, '');
+                  actState.textContent = '[' + (currVi ? 'Chờ' : 'Idle') + '] ' + clean;
                 }
               }, 1800);
               return;
@@ -6327,14 +4924,20 @@
             actSpinner.style.display = 'none';
           }
 
-          function runAction(actionKey) {
-            var scenario = actionScenarios[actionKey];
-            if (!scenario) return;
-
+          function abortRunningAction() {
             if (actionTimer) {
               clearTimeout(actionTimer);
               actionTimer = null;
             }
+            isRunningAction = false;
+            stopSpinner();
+          }
+
+          function runAction(actionKey) {
+            var scenario = actionScenarios[actionKey];
+            if (!scenario) return;
+
+            abortRunningAction();
 
             var viMode = isVi();
             var actName = viMode ? scenario.nameVi : scenario.nameEn;
@@ -6346,7 +4949,7 @@
             backBtn.innerHTML = '[&lt; ' + (viMode ? 'Trở về' : 'Back') + ']';
             actionLines.innerHTML = '';
 
-            leftTitle.textContent = 'EXECUTION: ' + actName;
+            leftTitle.textContent = (viMode ? 'THỰC THI: ' : 'EXECUTION: ') + actName;
             actState.textContent = '[' + (viMode ? 'Đang chạy' : 'Running') + ': ' + actName + '...]';
             startSpinner();
 
@@ -6361,13 +4964,15 @@
                 var line = document.createElement('div');
                 line.className = 'tui-action-line';
                 var isOk = (step.tag === 'OK');
-                var lineTxt = viMode ? step.vi : step.en;
+                var lineTxt = (viMode ? step.vi : step.en).replace(/\{DRIVE\}/g, selectedDrive);
                 line.innerHTML = '<span class="' + (isOk ? 'color-green' : 'color-cyan') + '">' + lineTxt + '</span>';
                 actionLines.appendChild(line);
                 actionLines.scrollTop = actionLines.scrollHeight;
 
                 // Append to right log box
-                appendLog(step.tag, step.logVi, step.logEn, step.col);
+                var logVi = step.logVi ? step.logVi.replace(/\{DRIVE\}/g, selectedDrive) : '';
+                var logEn = step.logEn ? step.logEn.replace(/\{DRIVE\}/g, selectedDrive) : '';
+                appendLog(step.tag, logVi, logEn, step.col);
 
                 stepIndex++;
                 actionTimer = setTimeout(executeNext, 220 + Math.random() * 100);
@@ -6391,14 +4996,11 @@
 
           // Back Button
           backBtn.addEventListener('click', function () {
-            if (actionTimer) {
-              clearTimeout(actionTimer);
-              actionTimer = null;
-            }
             if (isRunningAction) {
               appendLog('!', 'Tác vụ đã dừng bởi người dùng.', 'Task aborted by user.', 'color-yellow');
             }
-            renderMenu('MAIN');
+            abortRunningAction();
+            renderMenu(currentMenu);
           });
 
           // Drive button
@@ -6446,19 +5048,6 @@
             renderMenu(currentMenu);
           });
 
-          // Clear Log button (guarded)
-          if (clearLogBtn) {
-            clearLogBtn.addEventListener('click', function () {
-              logContent.innerHTML = '';
-              var viMode = isVi();
-              var header = document.createElement('div');
-              header.className = 'tui-log-row color-green';
-              header.textContent = viMode ? '=== Nhật ký hoạt động WCaO v6.3.2 ===' : '=== WCaO v6.3.2 Actions Log ===';
-              logContent.appendChild(header);
-              appendLog('+', 'Đã xóa sạch màn hình nhật ký.', 'Actions log cleared.', 'color-green');
-            });
-          }
-
           // Top view / log / exit buttons
           viewBtn.addEventListener('click', function () {
             subbarView.style.display = (subbarView.style.display === 'none') ? 'flex' : 'none';
@@ -6478,23 +5067,21 @@
           // Subbar language buttons
           if (langEng && langVie) {
             langEng.addEventListener('click', function () {
-              langEng.classList.add('active');
-              langVie.classList.remove('active');
+              abortRunningAction();
               if (window.setLang) window.setLang('en');
-              renderMenu(currentMenu);
+              else renderMenu(currentMenu);
             });
             langVie.addEventListener('click', function () {
-              langVie.classList.add('active');
-              langEng.classList.remove('active');
+              abortRunningAction();
               if (window.setLang) window.setLang('vi');
-              renderMenu(currentMenu);
+              else renderMenu(currentMenu);
             });
           }
 
           // Subbar log buttons
           if (logOpen) {
             logOpen.addEventListener('click', function () {
-              appendLog('&', 'Mở tệp nhật ký: %LOCALAPPDATA%\\WCaO\\Logs\\wcao.log', 'Opened log file in editor.', 'color-magenta');
+              appendLog('&', 'Mở tệp nhật ký: %LOCALAPPDATA%\\WCaO\\Actions.wcao', 'Opened log file: %LOCALAPPDATA%\\WCaO\\Actions.wcao', 'color-magenta');
             });
           }
           if (logFolder) {
@@ -6547,18 +5134,22 @@
             if (rect.top > window.innerHeight || rect.bottom < 0) return;
 
             var key = e.key;
+            var isActionViewOpen = (actionView.style.display !== 'none');
             if (key === 'Escape') {
               if (isRunningAction) {
-                if (actionTimer) clearTimeout(actionTimer);
-                isRunningAction = false;
+                abortRunningAction();
+                appendLog('!', 'Tác vụ đã dừng bởi người dùng.', 'Task aborted by user.', 'color-yellow');
+                renderMenu(currentMenu);
+              } else if (isActionViewOpen) {
                 renderMenu(currentMenu);
               } else if (currentMenu !== 'MAIN') {
                 renderMenu('MAIN');
               }
             } else if (key === 'e' || key === 'E') {
+              if (isRunningAction || isActionViewOpen) return;
               expertBtn.click();
             } else if (/^[1-6]$/.test(key)) {
-              if (isRunningAction) return;
+              if (isRunningAction || isActionViewOpen) return;
               var def = menuDefs[currentMenu];
               if (def) {
                 var found = def.items.find(function (it) { return it.key === key; });
@@ -6567,16 +5158,26 @@
             }
           });
 
+          function syncTuiLangUI() {
+            var viMode = isVi();
+            if (adminBtn) {
+              adminBtn.textContent = isAdmin ? (viMode ? 'CÓ' : 'YES') : (viMode ? 'KHÔNG' : 'NO');
+            }
+            if (expertBtn) {
+              expertBtn.textContent = isExpert ? (viMode ? 'BẬT' : 'ON') : (viMode ? 'TẮT' : 'OFF');
+            }
+            if (langEng && langVie) {
+              langEng.classList.toggle('active', !viMode);
+              langVie.classList.toggle('active', viMode);
+            }
+          }
+
           // Sync with page language toggle
           var origSetLang = window.setLang;
           window.setLang = function (lang, skipScramble) {
+            abortRunningAction();
             if (origSetLang) origSetLang(lang, skipScramble);
-            if (adminBtn) {
-              adminBtn.textContent = isAdmin ? (isVi() ? 'CÓ' : 'YES') : (isVi() ? 'KHÔNG' : 'NO');
-            }
-            if (expertBtn) {
-              expertBtn.textContent = isExpert ? (isVi() ? 'BẬT' : 'ON') : (isVi() ? 'TẮT' : 'OFF');
-            }
+            syncTuiLangUI();
             renderMenu(currentMenu);
           };
 
@@ -6591,13 +5192,11 @@
 
             var startLogs = viMode ? [
               { tag: '&', txt: 'Khởi động ứng dụng hoàn tất', col: 'color-magenta' },
-              { tag: '&', txt: 'Đã cập nhật liên kết Registry WCaO', col: 'color-magenta' },
               { tag: '+', txt: 'Chào mừng đến với WCaO v6.3.2', col: 'color-green' },
               { tag: '+', txt: 'Vui lòng nhấp tùy chọn bên trái để thực thi tính năng', col: 'color-green' },
               { tag: '+', txt: 'Vui lòng nhấp [ Có ] / [ Không ] hoặc [ Bật ] / [ Tắt ] để đổi trạng thái', col: 'color-green' }
             ] : [
               { tag: '&', txt: 'Application startup completed', col: 'color-magenta' },
-              { tag: '&', txt: 'Updated WCaO Registry Link', col: 'color-magenta' },
               { tag: '+', txt: 'Welcome to WCaO v6.3.2', col: 'color-green' },
               { tag: '+', txt: 'Please click options on the left to execute features', col: 'color-green' },
               { tag: '+', txt: 'Please click [ Yes ] / [ No ] or [ ON ] / [ OFF ] to change status', col: 'color-green' }
@@ -6613,309 +5212,9 @@
             });
           }
 
+          syncTuiLangUI();
           renderMenu('MAIN');
           loadInitialLog();
-        })();
-
-        // WCaO RAM SIMULATOR CONTROLLER
-        // =========================================================================
-        (function initRamReplica() {
-          var tabs = document.querySelectorAll('.ram-app-tab');
-          var pages = {
-            general: document.getElementById('ram-page-general'),
-            ui: document.getElementById('ram-page-ui'),
-            settings: document.getElementById('ram-page-settings')
-          };
-
-          tabs.forEach(function (tab) {
-            tab.addEventListener('click', function () {
-              tabs.forEach(function (t) { t.classList.remove('active'); });
-              this.classList.add('active');
-              var target = this.getAttribute('data-tab');
-              for (var key in pages) {
-                if (pages[key]) {
-                  var isActive = (key === target);
-                  pages[key].style.display = isActive ? 'flex' : 'none';
-                  pages[key].classList.toggle('active', isActive);
-                }
-              }
-            });
-          });
-
-          var totalPhys = 7.86;
-          var usedPhysPercent = 59.559;
-          var totalVirt = 1.88;
-          var usedVirtPercent = 32.223;
-          var cacheMB = 39;
-          var peakCacheMB = 181;
-
-          var valPhys = document.getElementById('ram-val-phys');
-          var barPhys = document.getElementById('ram-bar-phys');
-          var subPhysAvail = document.getElementById('ram-sub-phys-avail');
-          var subPhysTotal = document.getElementById('ram-sub-phys-total');
-
-          var valVirt = document.getElementById('ram-val-virt');
-          var barVirt = document.getElementById('ram-bar-virt');
-          var subVirtAvail = document.getElementById('ram-sub-virt-avail');
-          var subVirtTotal = document.getElementById('ram-sub-virt-total');
-
-          var valCache = document.getElementById('ram-val-cache');
-          var barCache = document.getElementById('ram-bar-cache');
-          var subCacheCurr = document.getElementById('ram-sub-cache-curr');
-          var subCachePeak = document.getElementById('ram-sub-cache-peak');
-
-          var freedBanner = document.getElementById('ram-freed-banner');
-          var cleanBtn = document.getElementById('ram-clean-btn');
-
-          function getBarColor(pct) {
-            if (pct >= 90) return '#dc2626';
-            if (pct >= 70) return '#ea580c';
-            return '#10B981';
-          }
-
-          function updateRamUI() {
-            if (valPhys && barPhys && subPhysAvail) {
-              valPhys.innerHTML = '<span class="vi">Đang dùng:</span><span class="en">Usage:</span> ' + usedPhysPercent.toFixed(3) + '%';
-              barPhys.style.width = Math.min(100, Math.max(1, usedPhysPercent)) + '%';
-              barPhys.style.background = getBarColor(usedPhysPercent);
-              var availPhys = (totalPhys * (100 - usedPhysPercent) / 100).toFixed(2);
-              subPhysAvail.innerHTML = '<span class="vi">Khả dụng: ' + availPhys + ' GB</span><span class="en">Available: ' + availPhys + ' GB</span>';
-              if (subPhysTotal) subPhysTotal.innerHTML = '<span class="vi">Tổng cộng: ' + totalPhys.toFixed(2) + ' GB</span><span class="en">Total: ' + totalPhys.toFixed(2) + ' GB</span>';
-            }
-
-            if (valVirt && barVirt && subVirtAvail) {
-              valVirt.innerHTML = '<span class="vi">Đang dùng:</span><span class="en">Usage:</span> ' + usedVirtPercent.toFixed(3) + '%';
-              barVirt.style.width = Math.min(100, Math.max(1, usedVirtPercent)) + '%';
-              barVirt.style.background = getBarColor(usedVirtPercent);
-              var availVirt = (totalVirt * (100 - usedVirtPercent) / 100).toFixed(2);
-              subVirtAvail.innerHTML = '<span class="vi">Khả dụng: ' + availVirt + ' GB</span><span class="en">Available: ' + availVirt + ' GB</span>';
-              if (subVirtTotal) subVirtTotal.innerHTML = '<span class="vi">Tổng cộng: ' + totalVirt.toFixed(2) + ' GB</span><span class="en">Total: ' + totalVirt.toFixed(2) + ' GB</span>';
-            }
-
-            if (valCache && barCache && subCacheCurr) {
-              var cachePct = (cacheMB / peakCacheMB * 100).toFixed(3);
-              valCache.innerHTML = '<span class="vi">Đang dùng:</span><span class="en">Usage:</span> ' + cachePct + '%';
-              barCache.style.width = Math.min(100, Math.max(0.5, parseFloat(cachePct))) + '%';
-              barCache.style.background = getBarColor(parseFloat(cachePct));
-              subCacheCurr.innerHTML = '<span class="vi">Bộ đệm: ' + Math.round(cacheMB) + ' MB</span><span class="en">Cache: ' + Math.round(cacheMB) + ' MB</span>';
-              if (subCachePeak) subCachePeak.innerHTML = '<span class="vi">Đỉnh: ' + peakCacheMB + ' MB</span><span class="en">Peak: ' + peakCacheMB + ' MB</span>';
-            }
-          }
-
-          var isCleaning = false;
-          setInterval(function () {
-            if (isCleaning) return;
-            var jitter = (Math.random() - 0.48) * 0.45;
-            usedPhysPercent = Math.max(18, Math.min(88, usedPhysPercent + jitter));
-
-            var jitterVirt = (Math.random() - 0.49) * 0.35;
-            usedVirtPercent = Math.max(20, Math.min(85, usedVirtPercent + jitterVirt));
-
-            cacheMB = Math.max(5, Math.min(peakCacheMB, cacheMB + (Math.random() - 0.47) * 1.8));
-
-            updateRamUI();
-          }, 2200);
-
-          if (cleanBtn) {
-            cleanBtn.addEventListener('click', function () {
-              if (isCleaning) return;
-              isCleaning = true;
-              cleanBtn.style.opacity = '0.75';
-              cleanBtn.innerHTML = '<span class="vi">ĐANG DỌN DẸP BỘ NHỚ...</span><span class="en">CLEANING MEMORY...</span>';
-
-              setTimeout(function () {
-                var prevPhys = usedPhysPercent;
-                var dropAmount = 28 + Math.random() * 8;
-                usedPhysPercent = Math.max(22.15, usedPhysPercent - dropAmount);
-                usedVirtPercent = Math.max(19.4, usedVirtPercent - (dropAmount * 0.5));
-                cacheMB = 6.2;
-                updateRamUI();
-
-                var freedMB = Math.round((prevPhys - usedPhysPercent) / 100 * totalPhys * 1024);
-                if (freedBanner) {
-                  freedBanner.style.display = 'block';
-                  freedBanner.innerHTML = '<span class="vi">✓ Đã giải phóng ' + freedMB.toLocaleString() + ' MB RAM (Đo đạc QPC: Giảm độ trễ thành công)</span>' +
-                    '<span class="en">✓ Freed ' + freedMB.toLocaleString() + ' MB RAM (QPC: System latency reduced)</span>';
-                  freedBanner.style.color = '#10B981';
-                }
-
-                var cd = 3;
-                cleanBtn.style.opacity = '0.85';
-                cleanBtn.innerHTML = '<span class="vi">DỌN TIẾP SAU (' + cd + 's)</span><span class="en">WAIT (' + cd + 's)</span>';
-                var cdInterval = setInterval(function () {
-                  cd--;
-                  if (cd > 0) {
-                    cleanBtn.innerHTML = '<span class="vi">DỌN TIẾP SAU (' + cd + 's)</span><span class="en">WAIT (' + cd + 's)</span>';
-                  } else {
-                    clearInterval(cdInterval);
-                    isCleaning = false;
-                    cleanBtn.style.opacity = '1';
-                    cleanBtn.innerHTML = '<span class="vi">DỌN DẸP BỘ NHỚ</span><span class="en">CLEAN MEMORY</span>';
-                  }
-                }, 1000);
-              }, 400);
-            });
-          }
-
-          var warnNum = document.getElementById('ram-warn-num');
-          var dangerNum = document.getElementById('ram-danger-num');
-          var testVal = document.getElementById('ram-test-val');
-          var trayPreviewBox = document.getElementById('ram-tray-preview-box');
-          var trayPreviewText = document.getElementById('ram-tray-preview-text');
-          var chkBorder = document.getElementById('ram-chk-border');
-          var chkRound = document.getElementById('ram-chk-round');
-          var selectFont = document.getElementById('ram-select-font');
-
-          function updateTrayPreview() {
-            if (!testVal || !trayPreviewBox || !trayPreviewText) return;
-            var num = parseInt(testVal.textContent.trim(), 10);
-            if (isNaN(num)) num = 67;
-            var warn = warnNum ? parseInt(warnNum.textContent.trim(), 10) : 70;
-            var danger = dangerNum ? parseInt(dangerNum.textContent.trim(), 10) : 90;
-
-            trayPreviewText.textContent = num;
-            if (num >= danger) {
-              trayPreviewBox.style.background = '#dc2626';
-            } else if (num >= warn) {
-              trayPreviewBox.style.background = '#ea580c';
-            } else {
-              trayPreviewBox.style.background = '#10b981';
-            }
-
-            if (chkBorder) {
-              trayPreviewBox.style.border = chkBorder.checked ? '2px solid #ffffff' : 'none';
-            }
-            if (chkRound) {
-              trayPreviewBox.style.borderRadius = chkRound.checked ? '8px' : '0px';
-            }
-            if (selectFont) {
-              trayPreviewText.style.fontFamily = selectFont.value;
-            }
-          }
-
-          if (chkBorder) chkBorder.addEventListener('change', updateTrayPreview);
-          if (chkRound) chkRound.addEventListener('change', updateTrayPreview);
-          if (selectFont) selectFont.addEventListener('change', updateTrayPreview);
-
-          document.querySelectorAll('.ram-app-window .ram-step-btn').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-              e.preventDefault();
-              var step = parseInt(this.getAttribute('data-step') || '0', 10);
-              if (step === 0) {
-                step = this.id === 'ram-step-up' ? 1 : (this.id === 'ram-step-down' ? -1 : 1);
-              }
-              var parent = this.closest('.ram-stepper');
-              if (!parent) return;
-              var numEl = parent.querySelector('.ram-step-num');
-              if (!numEl) return;
-              var cur = parseInt(numEl.textContent.trim(), 10);
-              if (isNaN(cur)) cur = 50;
-              var next = Math.max(0, Math.min(100, cur + step));
-              numEl.textContent = next;
-              updateTrayPreview();
-            });
-          });
-
-          var uiBtnDefault = document.getElementById('ram-ui-btn-default');
-          var uiBtnApply = document.getElementById('ram-ui-btn-apply');
-          if (uiBtnDefault) {
-            uiBtnDefault.addEventListener('click', function () {
-              if (warnNum) warnNum.textContent = '70';
-              if (dangerNum) dangerNum.textContent = '90';
-              if (testVal) testVal.textContent = '67';
-              if (chkBorder) chkBorder.checked = true;
-              if (chkRound) chkRound.checked = false;
-              if (selectFont) selectFont.value = 'Tahoma';
-              updateTrayPreview();
-            });
-          }
-          if (uiBtnApply) {
-            uiBtnApply.addEventListener('click', function () {
-              uiBtnApply.textContent = '✓ OK';
-              setTimeout(function () {
-                uiBtnApply.innerHTML = '<span class="vi">Áp dụng</span><span class="en">Apply</span>';
-              }, 700);
-            });
-          }
-
-          var setBtnDefault = document.getElementById('ram-set-btn-default');
-          var setBtnApply = document.getElementById('ram-set-btn-apply');
-          if (setBtnDefault) {
-            setBtnDefault.addEventListener('click', function () {
-              document.querySelectorAll('#ram-page-settings input[type="checkbox"]').forEach(function (chk, i) {
-                chk.checked = (i === 0 || i === 1 || i === 4 || i === 7 || i === 8);
-              });
-            });
-          }
-          if (setBtnApply) {
-            setBtnApply.addEventListener('click', function () {
-              setBtnApply.textContent = '✓ OK';
-              setTimeout(function () {
-                setBtnApply.innerHTML = '<span class="vi">Áp dụng</span><span class="en">Apply</span>';
-              }, 700);
-            });
-          }
-
-          var btnExportLog = document.getElementById('ram-btn-export-log');
-          var btnOpenLogDir = document.getElementById('ram-btn-open-log-dir');
-          if (btnExportLog) {
-            btnExportLog.addEventListener('click', function () {
-              btnExportLog.textContent = '✓ Exported!';
-              setTimeout(function () {
-                btnExportLog.innerHTML = '<span class="vi">Xuất nhật ký...</span><span class="en">Export logs...</span>';
-              }, 1000);
-            });
-          }
-          if (btnOpenLogDir) {
-            btnOpenLogDir.addEventListener('click', function () {
-              btnOpenLogDir.textContent = '✓ Explorer';
-              setTimeout(function () {
-                btnOpenLogDir.innerHTML = '<span class="vi">Mở thư mục nhật ký</span><span class="en">Open log folder</span>';
-              }, 1000);
-            });
-          }
-
-          document.querySelectorAll('input[name="ram_lang"]').forEach(function (radio) {
-            radio.addEventListener('change', function () {
-              if (window.setLang) window.setLang(this.value);
-            });
-          });
-
-          var ramMin = document.getElementById('ram-ctrl-min');
-          var ramMax = document.getElementById('ram-ctrl-max');
-          var ramClose = document.getElementById('ram-ctrl-close');
-          var ramWin = document.querySelector('.ram-app-window');
-          var ramBody = document.querySelector('.ram-app-viewport') || document.querySelector('.ram-app-body');
-          var ramTabs = document.querySelector('.ram-app-tabs');
-
-          if (ramMin && ramBody && ramTabs) {
-            ramMin.addEventListener('click', function () {
-              if (ramBody.style.display === 'none') {
-                ramBody.style.display = 'block';
-                ramTabs.style.display = 'flex';
-              } else {
-                ramBody.style.display = 'none';
-                ramTabs.style.display = 'none';
-              }
-            });
-          }
-          if (ramMax && ramWin) {
-            ramMax.addEventListener('click', function () {
-              ramWin.classList.toggle('maximized');
-            });
-          }
-          if (ramClose) {
-            ramClose.addEventListener('click', function () {
-              usedPhysPercent = 59.559;
-              usedVirtPercent = 32.223;
-              cacheMB = 39;
-              updateRamUI();
-              if (freedBanner) freedBanner.style.display = 'none';
-            });
-          }
-
-          updateRamUI();
-          updateTrayPreview();
         })();
 
         switchTab(0);

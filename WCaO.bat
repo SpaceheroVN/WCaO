@@ -1,4 +1,4 @@
-﻿<# :
+<# :
 @echo off
 chcp 65001 >nul
 cls
@@ -11,19 +11,20 @@ if "%~1"=="/norelaunch" set WCAO_NO_RELAUNCH=1
 if "%~1"=="-norelaunch" set WCAO_NO_RELAUNCH=1
 if "%~1"=="norelaunch" set WCAO_NO_RELAUNCH=1
 
+set "WCAO_BAT_PATH=%~f0"
+
 :: Direct 1-step launch into Windows Terminal (Hidden relay - 0 flashing windows)
 if not defined WT_SESSION if not defined WCAO_NO_RELAUNCH if not defined WCAO_DEBUG if /i not "%TERM_PROGRAM%"=="vscode" (
     where wt.exe >nul 2>&1
     if not errorlevel 1 (
         set "WCAO_NO_RELAUNCH=1"
-        powershell -WindowStyle Hidden -NoProfile -Command "Start-Process wt.exe -ArgumentList 'cmd.exe /c \"%~f0\"'"
+        powershell -WindowStyle Hidden -NoProfile -Command "Start-Process wt.exe -ArgumentList ('cmd.exe /d /s /c \"\"' + ($env:WCAO_BAT_PATH -replace ';', '\;') + '\"\"')"
         exit /b
     )
 )
 
 
-set "WCAO_BAT_PATH=%~f0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$global:WCAO_BAT_PATH=$env:WCAO_BAT_PATH; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Console]::CursorVisible=$false; try { $code = [System.IO.File]::ReadAllText($env:WCAO_BAT_PATH, [System.Text.Encoding]::UTF8); & {[ScriptBlock]::Create($code).Invoke()} } catch { Write-Host `"`n[WCaO ERROR] $_`" -ForegroundColor Red; Write-Host $_.ScriptStackTrace -ForegroundColor Yellow; Write-Host `"`nPress any key to exit...`"; $null = `$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown') }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$global:WCAO_BAT_PATH=$env:WCAO_BAT_PATH; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; [Console]::CursorVisible=$false; try { $code = [System.IO.File]::ReadAllText($env:WCAO_BAT_PATH, [System.Text.Encoding]::UTF8); & {[ScriptBlock]::Create($code).Invoke()} } catch { Write-Host `"`n[WCaO ERROR] $_`" -ForegroundColor Red; Write-Host $_.ScriptStackTrace -ForegroundColor Yellow; Write-Host `"`nPress any key to exit / Nhan phim bat ky de thoat...`"; $null = `$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown') }"
 exit /b
 #>
 
@@ -31,18 +32,15 @@ exit /b
 #  ZONE 1: BOOTSTRAP, WIN32 PLATFORM INTEROP & WINDOW CONTROLLER
 # ===============================================================================
 # --- [1.1] Console Init & UTF-8 ---
-# Immediately Set UTF-8 Output Encoding & Hide Console Cursor
 try {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
-    $OutputEncoding           = [System.Text.Encoding]::UTF8
 } catch {}
 try { [Console]::CursorVisible = $false } catch {}
 [Console]::Write("$([char]27)[?25l$([char]27)[2J$([char]27)[H")
 $script:scriptDir = if ($global:WCAO_BAT_PATH) { Split-Path -Parent $global:WCAO_BAT_PATH } elseif ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
 
 # --- [1.2] Win32 Interop ---
-# Enable ANSI Console Colors & Win32 Assemblies
 $codeWin32 = @"
 using System;
 using System.Runtime.InteropServices;
@@ -75,7 +73,7 @@ public class ConsoleMouse {
         [FieldOffset(12)] public int dwEventFlags;
     }
 
-    [StructLayout(LayoutKind.Explicit)]
+    [StructLayout(LayoutKind.Explicit, CharSet = CharSet.Unicode)]
     public struct KEY_EVENT_RECORD {
         [FieldOffset(0)] public int bKeyDown;
         [FieldOffset(4)] public ushort wRepeatCount;
@@ -85,7 +83,7 @@ public class ConsoleMouse {
         [FieldOffset(12)] public int dwControlKeyState;
     }
 
-    [StructLayout(LayoutKind.Explicit)]
+    [StructLayout(LayoutKind.Explicit, CharSet = CharSet.Unicode)]
     public struct INPUT_RECORD {
         [FieldOffset(0)] public ushort EventType;
         [FieldOffset(4)] public KEY_EVENT_RECORD KeyEvent;
@@ -109,7 +107,7 @@ public class ConsoleMouse {
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetConsoleMode(IntPtr hConsoleInput, int dwMode);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool ReadConsoleInput(IntPtr hConsoleInput, [Out] INPUT_RECORD[] lpBuffer, uint nLength, out uint lpNumberOfEventsRead);
 
     [DllImport("kernel32.dll", SetLastError = true)]
@@ -235,15 +233,22 @@ using System.Diagnostics;
 using System.Collections.Concurrent;
 
 public class AsyncProcessStreamer {
+    public const int MAX_QUEUE_SIZE = 4096;
     public ConcurrentQueue<string> OutLines = new ConcurrentQueue<string>();
     public ConcurrentQueue<string> ErrLines = new ConcurrentQueue<string>();
 
     public void Attach(Process proc) {
         proc.OutputDataReceived += (s, e) => {
-            if (e.Data != null) OutLines.Enqueue(e.Data);
+            if (e.Data != null) {
+                while (OutLines.Count >= MAX_QUEUE_SIZE) { string dropped; OutLines.TryDequeue(out dropped); }
+                OutLines.Enqueue(e.Data);
+            }
         };
         proc.ErrorDataReceived += (s, e) => {
-            if (e.Data != null) ErrLines.Enqueue(e.Data);
+            if (e.Data != null) {
+                while (ErrLines.Count >= MAX_QUEUE_SIZE) { string dropped; ErrLines.TryDequeue(out dropped); }
+                ErrLines.Enqueue(e.Data);
+            }
         };
         proc.BeginOutputReadLine();
         proc.BeginErrorReadLine();
@@ -254,7 +259,6 @@ public class AsyncProcessStreamer {
 }
 
 # --- [1.3] Cursor Positioning ---
-# Safe Cursor Positioning Function
 function Set-CursorPos($x, $y) {
     try {
         $maxW = [Console]::BufferWidth - 1
@@ -270,7 +274,6 @@ function Set-CursorPos($x, $y) {
 }
 
 # --- [1.4] Window Metrics ---
-# Set BufferSize & WindowSize
 try { [Console]::Clear() } catch {}
 try { [Console]::CursorVisible = $false } catch {}
 try {
@@ -288,7 +291,6 @@ try {
 #  ZONE 2: DESIGN SYSTEM, GLOBAL STATE & MENU CATALOGS
 # ===============================================================================
 # --- [2.1] Palette & Box Glyphs ---
-# ANSI Colors - True Color (24-bit RGB) & Box Characters
 $ESC = [char]27
 $cReset  = "$ESC[0m"
 $cCyan   = "$ESC[38;2;40;210;240m"
@@ -316,31 +318,46 @@ $chrRD    = [string][char]0x2524
 $chrLD    = [string][char]0x251C
 $script:AnsiRegex = [regex]::new('\x1b\[[0-9;]*m', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 $script:LeadingAnsiRegex = [regex]::new('^(\x1b\[[0-9;]*m)+', [System.Text.RegularExpressions.RegexOptions]::Compiled)
-$script:BadgeRegex = [regex]::new('(?<!\x1b)\[[^\]]+\]', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 # --- [2.2] Global State & Flags ---
 $VERSION = "6.3.2"
 $TOOLNAME = "Windows Cleanup & Optimizer"
 
-# Single-Instance Mutex Guard (Prevent running duplicate instances)
+# Single-Instance Mutex Guard (Prevent running duplicate instances & recover abandoned mutex after crash)
 $script:mutexName = "Global\WCaO_v${VERSION}"
 $script:createdNew = $false
 for ($i = 0; $i -lt 5; $i++) {
     try {
         $script:appMutex = New-Object System.Threading.Mutex($true, $script:mutexName, [ref]$script:createdNew)
         if ($script:createdNew) { break }
+        try {
+            if ($script:appMutex.WaitOne(100)) {
+                $script:createdNew = $true
+                break
+            }
+        } catch [System.Threading.AbandonedMutexException] {
+            $script:createdNew = $true
+            break
+        } catch {}
         if ($script:appMutex) {
             try { $script:appMutex.Dispose() } catch {}
             $script:appMutex = $null
         }
     } catch {}
-    Start-Sleep -Milliseconds 200
+    Start-Sleep -Milliseconds 150
 }
 if (-not $script:createdNew -and -not $env:WCAO_DEBUG) {
+    $isSysVi = ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'vi*')
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-        [System.Windows.Forms.MessageBox]::Show("WCaO đang chạy trên hệ thống.`nVui lòng kiểm tra thanh tác vụ hoặc đóng cửa sổ cũ trước khi mở phiên mới.", "WCaO", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
+        $dupMsg = if ($isSysVi) {
+            "WCaO đang chạy trên hệ thống.`nVui lòng kiểm tra thanh tác vụ hoặc đóng cửa sổ cũ trước khi mở phiên mới."
+        } else {
+            "WCaO is already running on this system.`nPlease check the taskbar or close the existing window before opening a new session."
+        }
+        [System.Windows.Forms.MessageBox]::Show($dupMsg, "WCaO", [System.Windows.Forms.MessageBoxButtons]::OK, [System.Windows.Forms.MessageBoxIcon]::Information) | Out-Null
     } catch {
-        Write-Host "`n[i] WCaO is already running. Please close the active instance." -ForegroundColor Yellow
+        $dupConsole = if ($isSysVi) { "`n[i] WCaO đang chạy trên hệ thống. Vui lòng đóng cửa sổ đang mở trước." } else { "`n[i] WCaO is already running. Please close the active instance." }
+        Write-Host $dupConsole -ForegroundColor Yellow
         Start-Sleep -Seconds 2
     }
     [System.Environment]::Exit(0)
@@ -348,37 +365,112 @@ if (-not $script:createdNew -and -not $env:WCAO_DEBUG) {
 try { $Host.UI.RawUI.WindowTitle = "$TOOLNAME v$VERSION" } catch {}
 
 # --- [2.3] Drive Discovery ---
-# Target Drive State & Initialization
 $sysDrive = $env:SystemDrive
 if (-not $sysDrive) { $sysDrive = "C:" }
 $global:availableDrives = @("C:")
 $global:selectedDriveIndex = 0
 $global:targetDrive = "C:"
 
-# --- Working Directory & Log File Initialization ---
-$wcaoRootDir = "$env:LocalAppData\WCaO"
-$baseDir = "$wcaoRootDir\WCaO_TUI"
-if (-not (Test-Path $baseDir)) { New-Item -ItemType Directory -Path $baseDir -Force | Out-Null }
-$tmpLog = "$baseDir\Actions.wcao"
-# Migration from legacy Actions.log if exists
-$oldTmpLog = "$env:LocalAppData\WCaO_Toolkit\Actions.log"
-if (-not (Test-Path $tmpLog) -and (Test-Path $oldTmpLog)) {
-    try { Copy-Item -Path $oldTmpLog -Destination $tmpLog -Force -ErrorAction SilentlyContinue } catch {}
+# --- Working Directory, Migration & Log File Initialization ---
+function Move-LegacyDirectorySafely($sourceDir, $destDir) {
+    if (-not [System.IO.Directory]::Exists($destDir)) {
+        [System.IO.Directory]::CreateDirectory($destDir) | Out-Null
+    }
+    $entries = Get-ChildItem -LiteralPath $sourceDir -Force -ErrorAction SilentlyContinue
+    foreach ($entry in $entries) {
+        if ($entry.Name -eq "Link.wcao" -or $entry.Name -like "WCaO_RAM*") {
+            Remove-Item -LiteralPath $entry.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            continue
+        }
+        $destEntryPath = Join-Path $destDir $entry.Name
+        if ($entry.PSIsContainer) {
+            Move-LegacyDirectorySafely $entry.FullName $destEntryPath
+            $remainingInSub = Get-ChildItem -LiteralPath $entry.FullName -Force -ErrorAction SilentlyContinue
+            if (-not $remainingInSub) {
+                Remove-Item -LiteralPath $entry.FullName -Force -ErrorAction SilentlyContinue
+            }
+        } else {
+            if (Test-Path -LiteralPath $destEntryPath) {
+                $destItem = Get-Item -LiteralPath $destEntryPath -Force -ErrorAction SilentlyContinue
+                if ($destItem -and $entry.LastWriteTimeUtc -gt $destItem.LastWriteTimeUtc) {
+                    Move-Item -LiteralPath $entry.FullName -Destination $destEntryPath -Force -ErrorAction SilentlyContinue
+                } else {
+                    # Preserve newer destination file and remove older duplicate from legacy folder
+                    Remove-Item -LiteralPath $entry.FullName -Force -ErrorAction SilentlyContinue
+                }
+            } else {
+                Move-Item -LiteralPath $entry.FullName -Destination $destEntryPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
 }
-if (Test-Path $tmpLog) { Remove-Item -Path $tmpLog -Force -ErrorAction SilentlyContinue }
-try { Set-Content -Path $tmpLog -Value "=== WCaO v$VERSION Actions Log ===" -Encoding UTF8 } catch {}
+
+function Initialize-WcaoDataDirectory($targetDataDir) {
+    # Enforce flat %LOCALAPPDATA%\WCaO layout and remove forbidden legacy artifacts
+    if (-not [System.IO.Directory]::Exists($targetDataDir)) {
+        [System.IO.Directory]::CreateDirectory($targetDataDir) | Out-Null
+    }
+
+    $legacyLinkPath = Join-Path $targetDataDir "Link.wcao"
+    if (Test-Path -LiteralPath $legacyLinkPath) {
+        Remove-Item -LiteralPath $legacyLinkPath -Force -ErrorAction SilentlyContinue
+    }
+    $legacyRamDir = Join-Path $targetDataDir "WCaO_RAM"
+    if (Test-Path -LiteralPath $legacyRamDir) {
+        Remove-Item -LiteralPath $legacyRamDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Get-ChildItem -LiteralPath $targetDataDir -Filter "WCaO_RAM*" -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    $legacyTuiDir = Join-Path $targetDataDir "WCaO_TUI"
+    if (-not (Test-Path -LiteralPath $legacyTuiDir)) { return }
+
+    try {
+        Move-LegacyDirectorySafely $legacyTuiDir $targetDataDir
+        $remainingEntries = Get-ChildItem -LiteralPath $legacyTuiDir -Force -ErrorAction SilentlyContinue
+        if (-not $remainingEntries) {
+            Remove-Item -LiteralPath $legacyTuiDir -Force -ErrorAction SilentlyContinue
+        }
+    } catch {}
+}
+
+$script:utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Resolve-AbsoluteFilePath([string]$filePath) {
+    try {
+        return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($filePath)
+    } catch {
+        return [System.IO.Path]::GetFullPath($filePath)
+    }
+}
+
+function Write-Utf8NoBomFile([string]$filePath, [string]$content) {
+    $fullPath = Resolve-AbsoluteFilePath $filePath
+    [System.IO.File]::WriteAllText($fullPath, $content, $script:utf8NoBom)
+}
+
+function Write-Utf8NoBomLines([string]$filePath, [string[]]$lines) {
+    $fullPath = Resolve-AbsoluteFilePath $filePath
+    [System.IO.File]::WriteAllLines($fullPath, $lines, $script:utf8NoBom)
+}
+
+function Append-Utf8NoBomLine([string]$filePath, [string]$line) {
+    $fullPath = Resolve-AbsoluteFilePath $filePath
+    [System.IO.File]::AppendAllText($fullPath, $line + [Environment]::NewLine, $script:utf8NoBom)
+}
+
+$wcaoRootDir = "$env:LocalAppData\WCaO"
+$baseDir = $wcaoRootDir
+Initialize-WcaoDataDirectory $baseDir
+$tmpLog = "$baseDir\Actions.wcao"
+if (Test-Path -LiteralPath $tmpLog) { Remove-Item -LiteralPath $tmpLog -Force -ErrorAction SilentlyContinue }
+try { Write-Utf8NoBomLines $tmpLog @("=== WCaO v$VERSION Actions Log ===") } catch {}
 $script:formattedLogCache = $null
 $script:formattedLogVersion = 0
 $script:currentLogVersion = 1
 $script:lastLogContentW = 0
 $script:undoLog = "$baseDir\Rename.undo"
-$undoLog = $script:undoLog
-# Retention Cleanup (Delete logs older than 7 days)
-try {
-    Get-ChildItem -Path $baseDir -Filter "Log_*.txt" -ErrorAction SilentlyContinue |
-        Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } |
-        Remove-Item -Force -ErrorAction SilentlyContinue
-} catch {}
 $global:expertMode = $false
 $global:viewMenuOpen = $false
 $global:logMenuOpen = $false
@@ -399,7 +491,6 @@ $global:navTarget = $null
 $script:breadcrumbBounds = @()
 
 # --- [2.4] Menu Catalogs ---
-# Menu Catalogs ($script:menuCatalog, $script:menuParent)
 $script:menuCatalog = @{
     "MAIN" = @{
         TitleVi     = "MENU CHÍNH - ${cLightCyan}WCaO v$VERSION$cCyan"
@@ -438,10 +529,9 @@ $script:menuCatalog = @{
         Items       = @(
             @{ TextVi = "[1] Hệ thống & Bản quyền";    TextEn = "[1] System & License Info";   Handler = "Invoke-SystemLicenseCenter" }
             @{ TextVi = "[2] Đóng ứng dụng bị treo [i]";TextEn = "[2] Kill Frozen Tasks [i]";   Handler = "Invoke-KillNotRespondingTasks"; RequireExpert = $true }
-            @{ TextVi = "[3] Quản lý RAM";            TextEn = "[3] RAM Management";       Handler = "Invoke-RamTrayManager" }
-            @{ TextVi = "[4] Khởi động lại Explorer"; TextEn = "[4] Restart Windows Explorer"; Handler = "Invoke-RestartExplorer" }
-            @{ TextVi = "[5] Mạng & Wi-Fi";           TextEn = "[5] Network & Wi-Fi";          Handler = "Invoke-NetworkCenter" }
-            @{ TextVi = "[6] Tắt màn hình";           TextEn = "[6] Turn Off Screen";          Handler = "Invoke-ScreenPowerMenu" }
+            @{ TextVi = "[3] Khởi động lại Explorer"; TextEn = "[3] Restart Windows Explorer"; Handler = "Invoke-RestartExplorer" }
+            @{ TextVi = "[4] Mạng & Wi-Fi";           TextEn = "[4] Network & Wi-Fi";          Handler = "Invoke-NetworkCenter" }
+            @{ TextVi = "[5] Tắt màn hình";           TextEn = "[5] Turn Off Screen";          Handler = "Invoke-ScreenPowerMenu" }
         )
     }
     "ADV_TOOLS" = @{
@@ -452,7 +542,7 @@ $script:menuCatalog = @{
         Items       = @(
             @{ TextVi = "*[1] Xóa bộ đệm cập nhật";       TextEn = "*[1] Clear Update Cache";       Handler = "Invoke-ClearWinUpdate" }
             @{ TextVi = "*[2] Tạo điểm khôi phục";     TextEn = "*[2] Create Restore Point";     Handler = "Invoke-CreateRestorePoint" }
-            @{ TextVi = "*[3] Phân vùng ảo & Ngủ đông [i]";TextEn = "*[3] Pagefile & Hibernation [i]";Handler = "Invoke-PagefileMenu"; RequireExpert = $true }
+            @{ TextVi = "*[3] RAM ảo & Ngủ đông [i]";TextEn = "*[3] Pagefile & Hibernation [i]";Handler = "Invoke-PagefileMenu"; RequireExpert = $true }
             @{ TextVi = "[4] Đổi tên hàng loạt";        TextEn = "[4] Quick Rename";              Color = $cLightYellow; Handler = "Invoke-QuickRenamePro" }
             @{ TextVi = "*[5] Xóa thư mục Windows.old [i]";TextEn = "*[5] Remove Windows.old [i]"; Handler = "Invoke-RemoveWindowsOld"; RequireExpert = $true }
             @{ TextVi = "[6] Quản lý ứng dụng Winget";  TextEn = "[6] Winget Power Tools";        Handler = "Invoke-WingetDashboard" }
@@ -573,14 +663,20 @@ $script:lastLogRedrawTick = 0
 
 # --- Runtime Flags & UI Control State ---
 $script:isTaskRunning = $false
+$script:isBatchTaskRunning = $false
+$script:batchTaskDepth = 0
+$script:activeFooterHintRange = $null
 $script:lastActionEscPressed = $false
 $script:skipFinallyRedraw = $false
+$script:pendingBreadcrumbNav = $null
 $script:lastBackBtnRender = $null
-$script:inputLockedUntil = 0
+$script:inputLockTick = 0
+$script:inputLockDuration = 0
 $script:currentHoverTarget = "NONE"
 $script:currentClickTarget = "NONE"
 $script:wasLeftDown = $false
 $script:lastMenuHoverLine = -1
+$script:lastMenuHoverEnd = -1
 $script:lastMenuHoverSub = 0
 $global:spinnerChars = @('⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏')
 $global:spinnerIdx = 0
@@ -590,26 +686,27 @@ $global:currentProgressMsg = $null
 #  ZONE 3: CORE UTILITIES & UNIFIED LOGGING SYSTEM
 # ===============================================================================
 # --- [3.1] Localization (T) & Universal Translation Layer ---
-$global:transMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$global:viToEnMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+$global:enToViMap = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
 function Register-Translation($vi, $en) {
     if ([string]::IsNullOrWhiteSpace($vi) -or [string]::IsNullOrWhiteSpace($en)) { return }
     $cleanVi = $script:AnsiRegex.Replace($vi, "").Trim()
     $cleanEn = $script:AnsiRegex.Replace($en, "").Trim()
     if ($cleanVi -and $cleanEn) {
-        $global:transMap[$cleanVi] = $cleanEn
-        $global:transMap[$cleanEn] = $cleanVi
+        $global:viToEnMap[$cleanVi] = $cleanEn
+        $global:enToViMap[$cleanEn] = $cleanVi
     }
     $plainVi = $script:AnsiRegex.Replace($vi, "")
     $plainEn = $script:AnsiRegex.Replace($en, "")
     if ($plainVi -and $plainEn) {
-        $global:transMap[$plainVi] = $plainEn
-        $global:transMap[$plainEn] = $plainVi
+        $global:viToEnMap[$plainVi] = $plainEn
+        $global:enToViMap[$plainEn] = $plainVi
     }
 }
 
 function T($viText, $enText) {
-    if ($viText -and $enText) {
+    if ($viText -and $enText -and $viText -notmatch '\(\d+%\)' -and $enText -notmatch '\(\d+%\)') {
         Register-Translation $viText $enText
     }
     if ($global:selectedLang -eq "Vietnamese") { return $viText } else { return $enText }
@@ -617,20 +714,21 @@ function T($viText, $enText) {
 
 function Get-TranslatedString($text, $targetLang) {
     if ([string]::IsNullOrEmpty($text)) { return $text }
+    $map = if ($targetLang -eq "Vietnamese") { $global:enToViMap } else { $global:viToEnMap }
     $plain = $script:AnsiRegex.Replace($text, "")
     $trimmed = $plain.Trim()
-    if ($global:transMap.ContainsKey($plain)) {
-        return $global:transMap[$plain]
+    if ($map.ContainsKey($plain)) {
+        return $map[$plain]
     }
-    if ($global:transMap.ContainsKey($trimmed)) {
-        $trans = $global:transMap[$trimmed]
+    if ($map.ContainsKey($trimmed)) {
+        $trans = $map[$trimmed]
         if ($plain -match '^(\s+)') { return $matches[1] + $trans }
         return $trans
     }
     if ($trimmed.EndsWith(':')) {
         $noColon = $trimmed.Substring(0, $trimmed.Length - 1).Trim()
-        if ($global:transMap.ContainsKey($noColon)) {
-            $trans = $global:transMap[$noColon] + ":"
+        if ($map.ContainsKey($noColon)) {
+            $trans = $map[$noColon] + ":"
             if ($plain -match '^(\s+)') { return $matches[1] + $trans }
             return $trans
         }
@@ -640,15 +738,15 @@ function Get-TranslatedString($text, $targetLang) {
         $cIdx = $trimmed.IndexOf($cClose)
         $prefix = $trimmed.Substring(0, $cIdx + 1)
         $rest = $trimmed.Substring($cIdx + 1).Trim()
-        if ($global:transMap.ContainsKey($rest)) {
-            $trans = $prefix + " " + $global:transMap[$rest]
+        if ($map.ContainsKey($rest)) {
+            $trans = $prefix + " " + $map[$rest]
             if ($plain -match '^(\s+)') { return $matches[1] + $trans }
             return $trans
         }
         if ($rest.EndsWith(':')) {
             $restNoColon = $rest.Substring(0, $rest.Length - 1).Trim()
-            if ($global:transMap.ContainsKey($restNoColon)) {
-                $trans = $prefix + " " + $global:transMap[$restNoColon] + ":"
+            if ($map.ContainsKey($restNoColon)) {
+                $trans = $prefix + " " + $map[$restNoColon] + ":"
                 if ($plain -match '^(\s+)') { return $matches[1] + $trans }
                 return $trans
             }
@@ -661,8 +759,32 @@ function Get-TranslatedString($text, $targetLang) {
             if ($plain -match '^(\s+)') { return $matches[1] + $trans }
             return $trans
         }
-        if ($rest -match '^(Done|Hoàn thành):\s*(.*)$') {
+        if ($rest -match '^(Done|Hoàn thành|Finished):\s*(.*)$') {
             $actWord = if ($targetLang -eq "Vietnamese") { "Hoàn thành: " } else { "Done: " }
+            $actionName = $matches[2]
+            $transAct = Get-TranslatedString $actionName $targetLang
+            $trans = $prefix + " " + $actWord + $transAct
+            if ($plain -match '^(\s+)') { return $matches[1] + $trans }
+            return $trans
+        }
+        if ($rest -match '^(Stopped|Đã dừng):\s*(.*)$') {
+            $actWord = if ($targetLang -eq "Vietnamese") { "Đã dừng: " } else { "Stopped: " }
+            $actionName = $matches[2]
+            $transAct = Get-TranslatedString $actionName $targetLang
+            $trans = $prefix + " " + $actWord + $transAct
+            if ($plain -match '^(\s+)') { return $matches[1] + $trans }
+            return $trans
+        }
+        if ($rest -match '^(Cancelled|Đã hủy):\s*(.*)$') {
+            $actWord = if ($targetLang -eq "Vietnamese") { "Đã hủy: " } else { "Cancelled: " }
+            $actionName = $matches[2]
+            $transAct = Get-TranslatedString $actionName $targetLang
+            $trans = $prefix + " " + $actWord + $transAct
+            if ($plain -match '^(\s+)') { return $matches[1] + $trans }
+            return $trans
+        }
+        if ($rest -match '^(Failed|Thất bại):\s*(.*)$') {
+            $actWord = if ($targetLang -eq "Vietnamese") { "Thất bại: " } else { "Failed: " }
             $actionName = $matches[2]
             $transAct = Get-TranslatedString $actionName $targetLang
             $trans = $prefix + " " + $actWord + $transAct
@@ -675,18 +797,18 @@ function Get-TranslatedString($text, $targetLang) {
 function Initialize-DefaultTranslations() {
     # Auto-index ALL static T("...", "...") translation pairs from script file (500+ pairs)
     try {
-        $targetFile = if ($global:WCAO_BAT_PATH -and (Test-Path $global:WCAO_BAT_PATH)) {
+        $targetFile = if ($global:WCAO_BAT_PATH -and (Test-Path -LiteralPath $global:WCAO_BAT_PATH)) {
             $global:WCAO_BAT_PATH
-        } elseif ($env:WCAO_BAT_PATH -and (Test-Path $env:WCAO_BAT_PATH)) {
+        } elseif ($env:WCAO_BAT_PATH -and (Test-Path -LiteralPath $env:WCAO_BAT_PATH)) {
             $env:WCAO_BAT_PATH
-        } elseif ($script:scriptDir -and (Test-Path "$script:scriptDir\WCaO_TUI.bat")) {
-            "$script:scriptDir\WCaO_TUI.bat"
-        } elseif (Test-Path "$PSScriptRoot\WCaO_TUI.bat") {
-            "$PSScriptRoot\WCaO_TUI.bat"
+        } elseif ($script:scriptDir -and (Test-Path -LiteralPath "$script:scriptDir\WCaO.bat")) {
+            "$script:scriptDir\WCaO.bat"
+        } elseif ($PSScriptRoot -and (Test-Path -LiteralPath "$PSScriptRoot\WCaO.bat")) {
+            "$PSScriptRoot\WCaO.bat"
         } else {
-            "c:\Users\Space\OneDrive\Documents\Command\WCaO_TUI.bat"
+            $null
         }
-        if ($targetFile -and (Test-Path $targetFile)) {
+        if ($targetFile -and (Test-Path -LiteralPath $targetFile)) {
             $rawCode = [System.IO.File]::ReadAllText($targetFile, [System.Text.Encoding]::UTF8)
             $rgxT = [regex]'T\s+("([^"]+)"|''([^'']+)''|\$([a-zA-Z0-9_:]+))\s+("([^"]+)"|''([^'']+)''|\$([a-zA-Z0-9_:]+))'
             foreach ($m in $rgxT.Matches($rawCode)) {
@@ -704,6 +826,8 @@ function Initialize-DefaultTranslations() {
     Register-Translation "[ Không ]" "[  No  ]"
     Register-Translation "Trở về" "Back"
     Register-Translation "Thoát" "Exit"
+    Register-Translation "Xem" "View"
+    Register-Translation "Nhật ký" "Log"
     Register-Translation "Ổ đĩa" "Drive"
     Register-Translation "Quản trị" "Admin"
     Register-Translation "Chuyên gia" "Expert Mode"
@@ -727,7 +851,7 @@ function Initialize-DefaultTranslations() {
     Register-Translation "GHI ĐÈ DUNG LƯỢNG TRỐNG" "WIPE FREE SPACE"
     Register-Translation "TẠO ĐIỂM KHÔI PHỤC HỆ THỐNG" "CREATE RESTORE POINT"
     Register-Translation "XÓA THƯ MỤC WINDOWS.OLD" "REMOVE WINDOWS.OLD"
-    Register-Translation "QUẢN LÝ PHÂN VÙNG ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION"
+    Register-Translation "RAM ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION"
     Register-Translation "SỬA LỖI BO VIỀN EDGE" "EDGE ROUNDED CORNERS FIX"
     Register-Translation "DỌN DẸP CHUYÊN SÂU" "DEEP CLEANUP"
     Register-Translation "TẮT TÁC VỤ BỊ TREO/ĐƠ" "KILL FROZEN TASKS"
@@ -736,7 +860,6 @@ function Initialize-DefaultTranslations() {
     Register-Translation "MẠNG & WI-FI" "NETWORK & WI-FI"
     Register-Translation "HỆ THỐNG & BẢN QUYỀN" "SYSTEM & LICENSE INFO"
     Register-Translation "ĐỔI TÊN HÀNG LOẠT" "QUICK RENAME"
-    Register-Translation "QUẢN LÝ RAM" "RAM MANAGEMENT"
     Register-Translation "CÔNG CỤ WINGET" "WINGET POWER TOOLS"
     Register-Translation "TỰ ĐỘNG BẢO TRÌ HỆ THỐNG" "AUTO MAINTENANCE"
     Register-Translation "Đường dẫn thư mục" "Folder path"
@@ -800,14 +923,15 @@ function Add-FormattedLogLineToCache($list, $rawLine, $contentW) {
 
         foreach ($w in $words) {
             if ($currStr.Length -eq 0) {
-                $currStr = $w
+                $currStr = if ($w.Length -gt $contentW) { $w.Substring(0, $contentW) } else { $w }
             } elseif (($currStr.Length + 1 + $w.Length) -le $contentW) {
                 $currStr += " " + $w
             } else {
                 $list.Add([PSCustomObject]@{ ColorName = $colName; Text = $currStr })
-                $indent = " " * 11
-                if ((11 + $w.Length) -gt $contentW) {
-                    $currStr = $indent + $w.Substring(0, [math]::Max(1, $contentW - 11))
+                $indentLen = [math]::Min(11, [math]::Max(0, $contentW - 4))
+                $indent = " " * $indentLen
+                if (($indentLen + $w.Length) -gt $contentW) {
+                    $currStr = $indent + $w.Substring(0, [math]::Max(1, $contentW - $indentLen))
                 } else {
                     $currStr = $indent + $w
                 }
@@ -829,17 +953,29 @@ function Get-FormattedLogLines {
         return $script:formattedLogCache
     }
 
-    if (-not (Test-Path $tmpLog)) { return [System.Collections.Generic.List[PSCustomObject]]::new() }
+    if (-not (Test-Path -LiteralPath $tmpLog)) {
+        if ($script:formattedLogCache) { return $script:formattedLogCache }
+        return [System.Collections.Generic.List[PSCustomObject]]::new()
+    }
 
     Get-TermSize
     $rightW = [math]::Max(10, $script:termW - 45)
     $contentW = [math]::Max(10, $rightW - 4)
 
-    $lines = [System.IO.File]::ReadAllLines($tmpLog, [System.Text.Encoding]::UTF8)
+    $lines = @(try { [System.IO.File]::ReadAllLines($tmpLog, [System.Text.Encoding]::UTF8) } catch {})
+    if ($lines.Count -eq 0 -and $script:formattedLogCache) { return $script:formattedLogCache }
+    if ($lines.Count -gt 4000) {
+        $lines = @($lines[($lines.Count - 3500)..($lines.Count - 1)])
+        try { Write-Utf8NoBomLines $tmpLog $lines } catch {}
+    }
     $formattedList = [System.Collections.Generic.List[PSCustomObject]]::new()
 
-    foreach ($rawLine in $lines) {
-        Add-FormattedLogLineToCache $formattedList $rawLine $contentW
+    $startLineIdx = [math]::Max(0, $lines.Count - 3500)
+    for ($li = $startLineIdx; $li -lt $lines.Count; $li++) {
+        Add-FormattedLogLineToCache $formattedList $lines[$li] $contentW
+    }
+    if ($formattedList.Count -gt 4000) {
+        $formattedList.RemoveRange(0, $formattedList.Count - 3500)
     }
     $script:formattedLogCache = $formattedList
     $script:formattedLogVersion = $script:currentLogVersion
@@ -873,13 +1009,26 @@ function Write-RightLog($tag, $msg, $color = $cWhite) {
     $cleanMsg = $script:AnsiRegex.Replace($msg, '')
     $time = Get-Date -Format "HH:mm:ss"
     $fullRaw = "[$time] [$normTag] $cleanMsg"
-    try { [System.IO.File]::AppendAllText($tmpLog, $fullRaw + [Environment]::NewLine, [System.Text.Encoding]::UTF8) } catch {}
+    try {
+        if (-not [System.IO.Directory]::Exists($baseDir)) { [System.IO.Directory]::CreateDirectory($baseDir) | Out-Null }
+        Append-Utf8NoBomLine $tmpLog $fullRaw
+        if (($script:currentLogVersion % 250 -eq 0) -or ([System.IO.FileInfo]::new($tmpLog).Length -gt 200000)) {
+            $diskLines = @([System.IO.File]::ReadAllLines($tmpLog, [System.Text.Encoding]::UTF8))
+            if ($diskLines.Count -gt 4000) {
+                $trimmedDisk = @($diskLines[($diskLines.Count - 3500)..($diskLines.Count - 1)])
+                Write-Utf8NoBomLines $tmpLog $trimmedDisk
+            }
+        }
+    } catch {}
     $script:currentLogVersion++
 
     $cachedW = if ($script:termW -gt 0) { $script:termW } else { 120 }
     $contentW = [math]::Max(10, [math]::Max(10, $cachedW - 45) - 4)
     if ($script:formattedLogCache -and $contentW -eq $script:lastLogContentW) {
         Add-FormattedLogLineToCache $script:formattedLogCache $fullRaw $contentW
+        if ($script:formattedLogCache.Count -gt 4000) {
+            $script:formattedLogCache.RemoveRange(0, $script:formattedLogCache.Count - 3500)
+        }
         $script:formattedLogVersion = $script:currentLogVersion
     }
 
@@ -895,7 +1044,7 @@ function Write-RightLog($tag, $msg, $color = $cWhite) {
 }
 
 function Write-DebugLog($tag, $msg) {
-    if ($env:WCAO_DEBUG -eq "1" -or $global:wcaoDebug -or $global:WCAO_DEBUG -eq 1) {
+    if ($env:WCAO_DEBUG -eq "1") {
         Write-RightLog $tag $msg $cDim
     }
 }
@@ -972,17 +1121,21 @@ function Process-LogScrollEvents($mEvent) {
     return $false
 }
 
-# --- [3.5] Log Export & Registry ---
+# --- [3.5] Log Export & Viewer ---
 function Invoke-OpenLogFolder() {
     Write-RightLog "IN" (T "Đang mở thư mục chứa nhật ký..." "Opening log folder...") $cCyan
-    try { Start-Process "explorer.exe" "`"$baseDir`"" } catch { Write-RightLog "ERR" (T "Không thể mở thư mục nhật ký." "Cannot open log folder.") $cRed }
+    try {
+        if (-not (Test-Path -LiteralPath $baseDir)) { New-Item -ItemType Directory -Path $baseDir -Force | Out-Null }
+        Start-Process "explorer.exe" "`"$baseDir`""
+    } catch { Write-RightLog "ERR" (T "Không thể mở thư mục nhật ký." "Cannot open log folder.") $cRed }
 }
 
 function Invoke-ExportLogDialog() {
-    if (-not (Test-Path $tmpLog)) {
+    if (-not (Test-Path -LiteralPath $tmpLog) -and (-not $script:formattedLogCache -or $script:formattedLogCache.Count -eq 0)) {
         Write-RightLog "OUT" (T "Không có nhật ký để xuất." "No actions to export.") $cYellow
         return
     }
+    $saveDialog = $null
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
         $saveDialog = New-Object System.Windows.Forms.SaveFileDialog
@@ -993,56 +1146,33 @@ function Invoke-ExportLogDialog() {
         $saveDialog.InitialDirectory = [Environment]::GetFolderPath("Desktop")
         if ($saveDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             $destPath = $saveDialog.FileName
-            Copy-Item -Path $tmpLog -Destination $destPath -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $tmpLog) {
+                Copy-Item -LiteralPath $tmpLog -Destination $destPath -Force -ErrorAction SilentlyContinue
+            } elseif ($script:formattedLogCache) {
+                $cacheLines = @($script:formattedLogCache | ForEach-Object { $_.Text })
+                Write-Utf8NoBomLines $destPath $cacheLines
+            }
             Write-RightLog "OUT" (T "Đã xuất nhật ký ra: $destPath" "Exported Action Log to: $destPath") $cGreen
         } else {
             Write-RightLog "IN" (T "Đã hủy xuất nhật ký." "Log export cancelled.") $cDim
         }
     } catch {
         Write-RightLog "ERR" (T "Lỗi khi mở hộp thoại lưu: $_" "Error opening save dialog: $_") $cRed
+    } finally {
+        if ($saveDialog) { try { $saveDialog.Dispose() } catch {} }
     }
 }
 
 function Invoke-OpenFileLog() {
     Write-RightLog "IN" (T "Đang mở tập tin nhật ký: Actions.wcao" "Opening log file: Actions.wcao") $cCyan
-    if (-not (Test-Path $tmpLog)) {
-        try { Set-Content -Path $tmpLog -Value "=== WCaO v$VERSION Actions Log ===" -Encoding UTF8 } catch {}
+    if (-not (Test-Path -LiteralPath $tmpLog)) {
+        try { Write-Utf8NoBomLines $tmpLog @("=== WCaO v$VERSION Actions Log ===") } catch {}
     }
     try {
         [System.Diagnostics.Process]::Start("notepad.exe", "`"$tmpLog`"") | Out-Null
     } catch {
         try { Start-Process "$tmpLog" } catch {}
     }
-}
-
-function Update-WcaoLinkRegistry($wcaoPath = $null, $ramTrayPath = $null) {
-    $linkDir = "$env:LocalAppData\WCaO"
-    $linkFile = "$linkDir\Link.wcao"
-    $oldLinkFile = "$env:LocalAppData\WCaO_Toolkit\Link.wcao"
-    if (-not (Test-Path $linkFile) -and (Test-Path $oldLinkFile)) {
-        try {
-            if (-not (Test-Path $linkDir)) { [System.IO.Directory]::CreateDirectory($linkDir) | Out-Null }
-            Copy-Item -Path $oldLinkFile -Destination $linkFile -Force -ErrorAction SilentlyContinue
-        } catch {}
-    }
-    try {
-        if (-not (Test-Path $linkDir)) { [System.IO.Directory]::CreateDirectory($linkDir) | Out-Null }
-        $dict = [System.Collections.Specialized.OrderedDictionary]::new()
-        if (Test-Path $linkFile) {
-            foreach ($line in [System.IO.File]::ReadAllLines($linkFile, [System.Text.Encoding]::UTF8)) {
-                if ($line -match '^\s*([^=]+)=(.*)$') {
-                    $dict[$matches[1].Trim()] = $matches[2].Trim()
-                }
-            }
-        }
-        if ($wcaoPath) { $dict["WCAO_BAT"] = $wcaoPath }
-        if ($ramTrayPath) {
-            $dict["WCAO_RAM"] = $ramTrayPath
-        }
-        $lines = [System.Collections.Generic.List[string]]::new()
-        foreach ($k in $dict.Keys) { $lines.Add("$k=$($dict[$k])") }
-        [System.IO.File]::WriteAllLines($linkFile, $lines, [System.Text.Encoding]::UTF8)
-    } catch {}
 }
 
 # --- [3.6] Drive State Management ---
@@ -1091,10 +1221,26 @@ function Invoke-CycleTargetDrive() {
 # ===============================================================================
 # --- [4.1] Process Terminator ---
 function Terminate-AllChildProcesses() {
-    if ($script:currentRunningProc -and -not $script:currentRunningProc.HasExited) {
-        try { $script:currentRunningProc.Kill() } catch {}
+    try {
+        if ($script:currentRunningProc -and -not $script:currentRunningProc.HasExited) {
+            $script:currentRunningProc.Kill()
+        }
+    } catch {}
+    finally {
         $script:currentRunningProc = $null
     }
+}
+
+function Invoke-CleanExit() {
+    Terminate-AllChildProcesses
+    if ($script:appMutex) {
+        try { $script:appMutex.ReleaseMutex() } catch {}
+        try { $script:appMutex.Dispose() } catch {}
+        $script:appMutex = $null
+    }
+    try { [Console]::Clear() } catch {}
+    try { [Console]::CursorVisible = $true } catch {}
+    Write-Host "${cGreen}$(T 'Cảm ơn bạn đã sử dụng Windows Cleanup & Optimizer (WCaO)!' 'Thank you for using Windows Cleanup & Optimizer (WCaO)!')${cReset}"
 }
 
 try {
@@ -1102,7 +1248,7 @@ try {
 } catch {}
 
 # --- [4.2] Async Command Runner ---
-function Run-And-LogCommand($cmdStr, $argStr = "") {
+function Run-And-LogCommand($cmdStr, $argStr = "", [int[]]$AcceptableExitCodes = @(0)) {
     Write-RightLog "IN" "$cmdStr $argStr" $cYellow
     $pinfo = New-Object System.Diagnostics.ProcessStartInfo
     $pinfo.FileName = $cmdStr
@@ -1110,25 +1256,26 @@ function Run-And-LogCommand($cmdStr, $argStr = "") {
     $pinfo.UseShellExecute = $false
     $pinfo.RedirectStandardOutput = $true
     $pinfo.RedirectStandardError = $true
+    $cmdBase = [System.IO.Path]::GetFileNameWithoutExtension($cmdStr).ToLowerInvariant()
+    $outEnc = if ($cmdBase -in @('winget', 'powershell', 'pwsh')) { $script:utf8NoBom } else { [Console]::OutputEncoding }
+    $pinfo.StandardOutputEncoding = $outEnc
+    $pinfo.StandardErrorEncoding = $outEnc
     $pinfo.CreateNoWindow = $true
 
     $script:currentJobProgress = -1
     $lastLogTick = [Environment]::TickCount
 
+    $script:lastTaskCancelled = $false
     $script:isTaskRunning = $true
     Hide-LeftBackButton
+    Draw-StatusPane
     Draw-FooterBar
 
-    $streamer = if (([System.Management.Automation.PSTypeName]'AsyncProcessStreamer').Type) {
-        New-Object AsyncProcessStreamer
-    } else { $null }
+    $streamer = New-Object AsyncProcessStreamer
 
     try {
         $proc = [System.Diagnostics.Process]::Start($pinfo)
-        if ($streamer) {
-            $streamer.Attach($proc)
-        }
-        $errTask = if (-not $streamer) { $proc.StandardError.ReadToEndAsync() } else { $null }
+        $streamer.Attach($proc)
         $script:currentRunningProc = $proc
         $script:stopRequested = $false
 
@@ -1146,50 +1293,29 @@ function Run-And-LogCommand($cmdStr, $argStr = "") {
             }
             Start-Sleep -Milliseconds 40
 
-            if ($streamer) {
-                $outLine = $null
-                while ($streamer.OutLines.TryDequeue([ref]$outLine)) {
-                    if ($outLine) {
-                        $trimmed = $outLine.Trim()
-                        if ($trimmed -match '(\d{1,3}\.?\d*)\s*%') {
-                            $pVal = [int][double]$matches[1]
-                            if ($pVal -ge 0 -and $pVal -le 100) {
-                                $script:currentJobProgress = $pVal
-                            }
-                        } elseif ($trimmed -match 'Stage 1\b|Giai đoạn 1\b') {
-                            $script:currentJobProgress = 33
-                        } elseif ($trimmed -match 'Stage 2\b|Giai đoạn 2\b') {
-                            $script:currentJobProgress = 66
-                        } elseif ($trimmed -match 'Stage 3\b|Giai đoạn 3\b') {
-                            $script:currentJobProgress = 90
+            $outLine = $null
+            while ($streamer.OutLines.TryDequeue([ref]$outLine)) {
+                if ($outLine) {
+                    $trimmed = $outLine.Trim()
+                    if ($trimmed -match '(\d{1,3}\.?\d*)\s*%') {
+                        $pVal = [int][double]$matches[1]
+                        if ($pVal -ge 0 -and $pVal -le 100) {
+                            $script:currentJobProgress = $pVal
                         }
-                        $nowTick = [Environment]::TickCount
-                        if ($trimmed.Length -gt 0 -and ($nowTick - $lastLogTick -gt 250)) {
-                            Write-RightLog "OUT" $trimmed $cWhite
-                            $lastLogTick = $nowTick
-                        }
+                    } elseif ($trimmed -match 'Stage 1\b|Giai đoạn 1\b') {
+                        $script:currentJobProgress = 33
+                    } elseif ($trimmed -match 'Stage 2\b|Giai đoạn 2\b') {
+                        $script:currentJobProgress = 66
+                    } elseif ($trimmed -match 'Stage 3\b|Giai đoạn 3\b') {
+                        $script:currentJobProgress = 90
+                    }
+                    $nowTick = [Environment]::TickCount
+                    if ($trimmed.Length -gt 0 -and [math]::Abs($nowTick - $lastLogTick) -gt 250) {
+                        Write-RightLog "OUT" $trimmed $cWhite
+                        $lastLogTick = $nowTick
                     }
                 }
-            } else {
-                try {
-                    while ($proc.StandardOutput.Peek() -ge 0) {
-                        $line = $proc.StandardOutput.ReadLine()
-                        if ($line) {
-                            $trimmed = $line.Trim()
-                            if ($trimmed -match '(\d{1,3}\.?\d*)\s*%') {
-                                $pVal = [int][double]$matches[1]
-                                if ($pVal -ge 0 -and $pVal -le 100) { $script:currentJobProgress = $pVal }
-                            }
-                            $nowTick = [Environment]::TickCount
-                            if ($trimmed.Length -gt 0 -and ($nowTick - $lastLogTick -gt 250)) {
-                                Write-RightLog "OUT" $trimmed $cWhite
-                                $lastLogTick = $nowTick
-                            }
-                        }
-                    }
-                } catch {}
             }
-
 
             if ($global:currentProgressMsg) {
                 Write-LeftConsoleProgress $global:currentProgressMsg
@@ -1197,34 +1323,36 @@ function Run-And-LogCommand($cmdStr, $argStr = "") {
                 $sp = Get-NextSpinnerFrame
                 $pStr = ""
                 if ($script:currentJobProgress -ge 0) { $pStr = " ($($script:currentJobProgress)%)" }
-                Set-Activity $sp (T "Đang thực thi $cmdStr$pStr..." "Executing $cmdStr$pStr...") $cYellow
+                Set-ActivityBilingual $sp "Đang thực thi $cmdStr$pStr..." "Executing $cmdStr$pStr..." $cYellow
             }
         }
 
         $script:currentRunningProc = $null
         try { $proc.WaitForExit() } catch {}
         $code = $proc.ExitCode
-        $errOutput = ""
-        if ($streamer) {
-            $outLine = $null
-            while ($streamer.OutLines.TryDequeue([ref]$outLine)) {
-                if ($outLine) {
-                    $trimmed = $outLine.Trim()
-                    if ($trimmed.Length -gt 0) { Write-RightLog "OUT" $trimmed $cWhite }
-                }
+        $remOut = [System.Collections.Generic.List[string]]::new()
+        $outLine = $null
+        while ($streamer.OutLines.TryDequeue([ref]$outLine)) {
+            if ($outLine -and $outLine.Trim().Length -gt 0) {
+                $remOut.Add($outLine.Trim())
             }
-            $errList = [System.Collections.Generic.List[string]]::new()
-            $eLine = $null
-            while ($streamer.ErrLines.TryDequeue([ref]$eLine)) {
-                if ($eLine) { $errList.Add($eLine) }
-            }
-            $errOutput = [string]::Join("`n", $errList)
-        } else {
-            try { if ($errTask) { $errOutput = $errTask.Result } } catch {}
         }
+        $startOutIdx = [math]::Max(0, $remOut.Count - 5)
+        for ($oi = $startOutIdx; $oi -lt $remOut.Count; $oi++) {
+            Write-RightLog "OUT" $remOut[$oi] $cWhite
+        }
+        $errList = [System.Collections.Generic.List[string]]::new()
+        $eLine = $null
+        while ($streamer.ErrLines.TryDequeue([ref]$eLine)) {
+            if ($eLine) { $errList.Add($eLine) }
+        }
+        $errOutput = [string]::Join("`n", $errList)
         Write-DebugLog "&&" "Process finished: $cmdStr $argStr (Exit code: $code)"
         if ($code -eq 0) {
             Write-RightLog "OUT" (T "THÀNH CÔNG (Mã lỗi 0)" "SUCCESS (Code 0)") $cGreen
+            Set-Activity "OK" (T "Hoàn thành $cmdStr" "Finished $cmdStr") $cGreen
+        } elseif ($AcceptableExitCodes -contains $code) {
+            Write-RightLog "INFO" (T "[i] Trạng thái đích đã được đáp ứng ($cmdStr, mã: $code)" "[i] Target state already satisfied ($cmdStr, code: $code)") $cDim
             Set-Activity "OK" (T "Hoàn thành $cmdStr" "Finished $cmdStr") $cGreen
         } else {
             Write-RightLog "WARN" (T "KẾT THÚC (Mã lỗi: $code)" "FINISHED (Code: $code)") $cYellow
@@ -1252,17 +1380,46 @@ function Run-And-LogCommand($cmdStr, $argStr = "") {
         $script:lastTaskCancelled = $true
         return -1
     } finally {
+        $script:adapterLoading = $false
         $script:isTaskRunning = $false
         $script:stopRequested = $false
         $script:currentJobProgress = -1
         if ($proc) {
             try { $proc.Dispose() } catch {}
         }
-        if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-            Show-LeftBackButton
+        if (-not (Test-IsAnyTaskRunning)) {
+            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
+                Show-LeftBackButton
+            }
+            Redraw-CurrentActionBox
+            Draw-StatusPane
+            Draw-FooterBar
         }
-        Draw-FooterBar
     }
+}
+
+function Invoke-ServiceControl([string]$serviceName, [ValidateSet('stop', 'start')][string]$action, [switch]$ForceConfirmStop) {
+    $svc = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    if (-not $svc) {
+        Write-RightLog "INFO" (T "[i] Dịch vụ $serviceName không khả dụng, bỏ qua." "[i] Service $serviceName unavailable, skipping.") $cDim
+        return 0
+    }
+    if ($action -eq 'stop' -and $svc.Status -eq 'Stopped') {
+        Write-RightLog "INFO" (T "[i] Dịch vụ $serviceName đã dừng sẵn." "[i] Service $serviceName is already stopped.") $cDim
+        return 0
+    }
+    if ($action -eq 'start') {
+        if ($svc.Status -eq 'Running') {
+            Write-RightLog "INFO" (T "[i] Dịch vụ $serviceName đang chạy sẵn." "[i] Service $serviceName is already running.") $cDim
+            return 0
+        }
+        if ($svc.StartType -eq 'Disabled') {
+            Write-RightLog "INFO" (T "[i] Dịch vụ $serviceName đang bị tắt (Disabled), bỏ qua khởi động." "[i] Service $serviceName is Disabled, skipping start.") $cDim
+            return 0
+        }
+    }
+    $args = if ($action -eq 'stop' -and $ForceConfirmStop) { "stop $serviceName /y" } else { "$action $serviceName" }
+    return (Run-And-LogCommand "net" $args @(0, 2))
 }
 
 # --- [4.3] Step & Spinner Drivers ---
@@ -1281,7 +1438,6 @@ function Invoke-StepCommand($msgInVi, $msgInEn, $cmd, $cmdArgs, $msgOkVi, $msgOk
 # ===============================================================================
 #  ZONE 5: TUI RENDER ENGINE & COMPONENT DRAWERS
 # ===============================================================================
-# --- Terminal & Box Geometry Drawers ---
 # --- [5.1] Terminal Metrics ---
 $script:lastTermCheckTick = 0
 $script:termSizeDirty = $true
@@ -1327,7 +1483,7 @@ function Get-TermSize([switch]$force) {
 }
 
 # --- [5.2] Box & Dividers ---
-function Draw-Box($x, $y, $w, $h, $title = "", $color = $cGreen) {
+function Draw-BoxTopLine($x, $y, $w, $title = "", $color = $cGreen) {
     Set-CursorPos $x $y
     $topTitle = ""
     $titleLen = 0
@@ -1352,6 +1508,20 @@ function Draw-Box($x, $y, $w, $h, $title = "", $color = $cGreen) {
         $topLine = "$chrTL" + ($chrLine * 2) + $topTitle + ($chrLine * $topFillLen) + "$chrTR"
     }
     [Console]::Write("$color$topLine$cReset")
+}
+
+function Draw-RightPaneTitles() {
+    Get-TermSize
+    $rightW = [math]::Max(10, $script:termW - 45)
+    $isVi = ($global:selectedLang -eq "Vietnamese")
+    $statusTitle = if ($isVi) { "TRẠNG THÁI HỆ THỐNG & CHI TIẾT" } else { "SYSTEM STATUS & DETAILS" }
+    $logTitle = if ($isVi) { "${cYellow}NHẬT KÝ${cGreen} HOẠT ĐỘNG" } else { "${cYellow}INPUT${cGreen} / OUTPUT LOG" }
+    Draw-BoxTopLine 44 3 $rightW $statusTitle $cYellow
+    Draw-BoxTopLine 44 9 $rightW $logTitle $cGreen
+}
+
+function Draw-Box($x, $y, $w, $h, $title = "", $color = $cGreen) {
+    Draw-BoxTopLine $x $y $w $title $color
 
     for ($i = 1; $i -lt ($h - 1); $i++) {
         Set-CursorPos $x ($y + $i)
@@ -1361,67 +1531,94 @@ function Draw-Box($x, $y, $w, $h, $title = "", $color = $cGreen) {
     }
 
     Set-CursorPos $x ($y + $h - 1)
-    $botLine = "$chrBL" + ($chrLine * ($w - 2)) + "$chrBR"
+    $botLine = "$chrBL" + ($chrLine * [math]::Max(0, $w - 2)) + "$chrBR"
     [Console]::Write("$color$botLine$cReset")
 }
 
-function Draw-TopBarText() {
+function Get-TopBarControlBounds() {
     Get-TermSize
+    $isVi = ($global:selectedLang -eq "Vietnamese")
+    $viewLabel = if ($isVi) { " Xem " } else { " View " }
+    $gitLabel  = " Github "
+    $logLabel  = if ($isVi) { " Nhật ký " } else { " Log " }
+    $exitLabel = if ($isVi) { " Thoát " } else { " Exit " }
+
+    $viewStart = 1
+    $viewEnd   = $viewStart + $viewLabel.Length - 1
+    $gitStart  = $viewEnd + 4
+    $gitEnd    = $gitStart + $gitLabel.Length - 1
+    $logStart  = $gitEnd + 4
+    $logEnd    = $logStart + $logLabel.Length - 1
+    $leftEndX  = $logEnd + 1
+
+    $exitStart = [math]::Max($leftEndX + 2, $script:termW - $exitLabel.Length - 1)
+    $exitEnd   = $exitStart + $exitLabel.Length - 1
+
+    return @{
+        ViewLabel       = $viewLabel
+        GithubLabel     = $gitLabel
+        LogLabel        = $logLabel
+        ExitLabel       = $exitLabel
+        ViewStart       = $viewStart
+        ViewEnd         = $viewEnd
+        GithubStart     = $gitStart
+        GithubEnd       = $gitEnd
+        LogStart        = $logStart
+        LogEnd          = $logEnd
+        LeftClusterEndX = $leftEndX
+        ExitStart       = $exitStart
+        ExitEnd         = $exitEnd
+    }
+}
+
+function Draw-TopBarText() {
+    $tb = Get-TopBarControlBounds
     $hBgHover  = "$ESC[48;2;45;48;54m$ESC[38;2;220;220;230m"
     $hBgActive = "$ESC[48;2;75;85;105m$ESC[38;2;255;255;255m"
 
-    $viewStr = if ($global:viewMenuOpen) { "${hBgActive} View ${cReset}" } else { "${cWhite} View ${cReset}" }
-    if ($script:currentClickTarget -eq "TOP_VIEW") { $viewStr = "${hBgActive} View ${cReset}" }
+    $viewLbl = $tb.ViewLabel
+    $gitLbl  = $tb.GithubLabel
+    $logLbl  = $tb.LogLabel
+    $exitLbl = $tb.ExitLabel
+
+    $viewStr = if ($global:viewMenuOpen) { "${hBgActive}$viewLbl${cReset}" } else { "${cWhite}$viewLbl${cReset}" }
+    if ($script:currentClickTarget -eq "TOP_VIEW") { $viewStr = "${hBgActive}$viewLbl${cReset}" }
     elseif ($script:currentHoverTarget -eq "TOP_VIEW") {
-        $viewStr = if ($global:viewMenuOpen) { "${hBgActive} View ${cReset}" } else { "${hBgHover} View ${cReset}" }
+        $viewStr = if ($global:viewMenuOpen) { "${hBgActive}$viewLbl${cReset}" } else { "${hBgHover}$viewLbl${cReset}" }
     }
 
-    $gitStr = "${cWhite} Github ${cReset}"
-    if ($script:currentClickTarget -eq "TOP_GITHUB") { $gitStr = "${hBgActive} Github ${cReset}" }
-    elseif ($script:currentHoverTarget -eq "TOP_GITHUB") { $gitStr = "${hBgHover} Github ${cReset}" }
+    $gitStr = "${cWhite}$gitLbl${cReset}"
+    if ($script:currentClickTarget -eq "TOP_GITHUB") { $gitStr = "${hBgActive}$gitLbl${cReset}" }
+    elseif ($script:currentHoverTarget -eq "TOP_GITHUB") { $gitStr = "${hBgHover}$gitLbl${cReset}" }
 
-    $logStr = if ($global:logMenuOpen) { "${hBgActive} Log ${cReset}" } else { "${cWhite} Log ${cReset}" }
-    if ($script:currentClickTarget -eq "TOP_LOG") { $logStr = "${hBgActive} Log ${cReset}" }
+    $logStr = if ($global:logMenuOpen) { "${hBgActive}$logLbl${cReset}" } else { "${cWhite}$logLbl${cReset}" }
+    if ($script:currentClickTarget -eq "TOP_LOG") { $logStr = "${hBgActive}$logLbl${cReset}" }
     elseif ($script:currentHoverTarget -eq "TOP_LOG") {
-        $logStr = if ($global:logMenuOpen) { "${hBgActive} Log ${cReset}" } else { "${hBgHover} Log ${cReset}" }
+        $logStr = if ($global:logMenuOpen) { "${hBgActive}$logLbl${cReset}" } else { "${hBgHover}$logLbl${cReset}" }
     }
 
     Set-CursorPos 0 0
     Write-Host " $viewStr ${cDim}|${cReset} $gitStr ${cDim}|${cReset} $logStr" -NoNewline
 
-    $exitX = [math]::Max(30, $script:termW - 7)
-    $gapSpace = $exitX - 26
+    $leftEndX = $tb.LeftClusterEndX
+    $exitX = $tb.ExitStart
+    $gapSpace = $exitX - $leftEndX
 
-    if ($gapSpace -ge 13) {
-        $titleStr = "WCaO v$VERSION"
-        $titleX = 26 + [int](($gapSpace - $titleStr.Length) / 2)
-
-        $gap1 = [math]::Max(0, $titleX - 26)
-        Write-Host (" " * $gap1) -NoNewline
-        Write-Host "${cLightCyan}$titleStr${cReset}" -NoNewline
-
+    if ($gapSpace -ge 5) {
+        $titleStr = if ($gapSpace -ge 13) { "WCaO v$VERSION" } else { "WCaO" }
+        $titleX = $leftEndX + [int](($gapSpace - $titleStr.Length) / 2)
+        $gap1 = [math]::Max(0, $titleX - $leftEndX)
         $gap2 = [math]::Max(0, $exitX - ($titleX + $titleStr.Length))
-        Write-Host (" " * $gap2) -NoNewline
-    } elseif ($gapSpace -ge 5) {
-        $titleStr = "WCaO"
-        $titleX = 26 + [int](($gapSpace - $titleStr.Length) / 2)
-
-        $gap1 = [math]::Max(0, $titleX - 26)
-        Write-Host (" " * $gap1) -NoNewline
-        Write-Host "${cLightCyan}$titleStr${cReset}" -NoNewline
-
-        $gap2 = [math]::Max(0, $exitX - ($titleX + $titleStr.Length))
-        Write-Host (" " * $gap2) -NoNewline
+        Write-Host "$(' ' * $gap1)${cLightCyan}$titleStr${cReset}$(' ' * $gap2)" -NoNewline
     } else {
-        $gap = [math]::Max(0, $exitX - 26)
-        Write-Host (" " * $gap) -NoNewline
+        Write-Host (" " * [math]::Max(0, $exitX - $leftEndX)) -NoNewline
     }
 
-    $exitStr = "${cWhite} Exit ${cReset}"
+    $exitStr = "${cWhite}$exitLbl${cReset}"
     if ($script:currentClickTarget -eq "TOP_EXIT") {
-        $exitStr = "$ESC[48;2;240;60;60m$ESC[38;2;255;255;255m Exit $cReset"
+        $exitStr = "$ESC[48;2;240;60;60m$ESC[38;2;255;255;255m$exitLbl$cReset"
     } elseif ($script:currentHoverTarget -eq "TOP_EXIT") {
-        $exitStr = "$ESC[48;2;160;40;40m$ESC[38;2;255;255;255m Exit $cReset"
+        $exitStr = "$ESC[48;2;160;40;40m$ESC[38;2;255;255;255m$exitLbl$cReset"
     }
     Write-Host "$exitStr" -NoNewline
 }
@@ -1447,13 +1644,14 @@ function Draw-TopDivider() {
 
         $isVi = ($global:selectedLang -eq "Vietnamese")
         $langLabel = if ($isVi) { "  Ngôn ngữ:  " } else { "  Language:  " }
+        $divW = [math]::Max(0, $script:termW - 1)
         Set-CursorPos 0 1
-        Write-Host (" " * ($script:termW - 1)) -NoNewline
+        Write-Host (" " * $divW) -NoNewline
         Set-CursorPos 0 1
         Write-Host "$langLabel$engStyle   $vieStyle" -NoNewline
 
         Set-CursorPos 0 2
-        Write-Host ("$cCyan" + ($chrLine * ($script:termW - 1)) + "$cReset") -NoNewline
+        Write-Host ("$cCyan" + ($chrLine * $divW) + "$cReset") -NoNewline
     } elseif ($global:logMenuOpen) {
         $hBgHover  = "$ESC[48;2;45;48;54m$ESC[38;2;220;220;230m"
         $hBgActive = "$ESC[48;2;75;85;105m$ESC[38;2;255;255;255m"
@@ -1476,19 +1674,21 @@ function Draw-TopDivider() {
         if ($script:currentClickTarget -eq "LOG_EXPORT") { $exportStyle = "${hBgActive}$tExport${cReset}" }
         elseif ($script:currentHoverTarget -eq "LOG_EXPORT") { $exportStyle = "${hBgHover}$tExport${cReset}" }
 
+        $divW = [math]::Max(0, $script:termW - 1)
         Set-CursorPos 0 1
-        Write-Host (" " * ($script:termW - 1)) -NoNewline
+        Write-Host (" " * $divW) -NoNewline
         Set-CursorPos 0 1
         Write-Host "$logLabel$openLogStyle   $openFolderStyle   $exportStyle" -NoNewline
 
         Set-CursorPos 0 2
-        Write-Host ("$cCyan" + ($chrLine * ($script:termW - 1)) + "$cReset") -NoNewline
+        Write-Host ("$cCyan" + ($chrLine * $divW) + "$cReset") -NoNewline
     } else {
+        $divW = [math]::Max(0, $script:termW - 1)
         Set-CursorPos 0 1
-        Write-Host ("$cCyan" + ($chrLine * ($script:termW - 1)) + "$cReset") -NoNewline
+        Write-Host ("$cCyan" + ($chrLine * $divW) + "$cReset") -NoNewline
 
         Set-CursorPos 0 2
-        Write-Host (" " * ($script:termW - 1)) -NoNewline
+        Write-Host (" " * $divW) -NoNewline
     }
 }
 
@@ -1626,7 +1826,7 @@ function Draw-LeftMenuItems($animate = $true) {
 }
 
 function Update-IdleActivity() {
-    if (-not ($script:currentRunningProc -and -not $script:currentRunningProc.HasExited)) {
+    if (-not (Test-IsAnyTaskRunning) -and -not $global:currentActionName) {
         $cat = $script:menuCatalog[$global:activeMenu]
         $titleRaw = if ($global:selectedLang -eq "Vietnamese") { $cat.TitleVi } else { $cat.TitleEn }
         $cleanTitle = $script:AnsiRegex.Replace($titleRaw, '') -replace '\s*-\s*WCaO.*', ''
@@ -1721,7 +1921,7 @@ function Draw-RightLogPane() {
         $idx = $startIndex + $i
         if ($idx -ge 0 -and $idx -lt $totalCount) {
             $item = $formattedList[$idx]
-            $txt = $item.Text.PadRight($contentW)
+            $txt = if ($item.Text.Length -gt $contentW) { $item.Text.Substring(0, $contentW) } else { $item.Text.PadRight($contentW) }
             $fadedCol = Get-FadedColor $item.ColorName $i $viewHeight
             [Console]::Write("$fadedCol$txt$cReset")
         } else {
@@ -1756,7 +1956,7 @@ function Draw-FooterBar() {
     Get-TermSize
     $y = $script:termH - 1
     Set-CursorPos 0 $y
-    Write-Host (" " * ($script:termW - 1)) -NoNewline
+    Write-Host (" " * [math]::Max(0, $script:termW - 1)) -NoNewline
     Set-CursorPos 1 $y
     $isVi = ($global:selectedLang -eq "Vietnamese")
     $selPrefix = if ($isVi) { "Chọn:" } else { "Select:" }
@@ -1766,13 +1966,17 @@ function Draw-FooterBar() {
     $isRunning = Test-IsAnyTaskRunning
 
     $numRange = $null
-    if (-not $isRunning -and -not $global:currentActionName -and -not $global:currentActionBorderColor) {
-        $numRange = switch ($global:activeMenu) {
-            "MAIN"         { "1-6" }
-            "SYS_OPT"      { "1-8" }
-            "ADV_TOOLS"    { "1-6" }
-            "SYS_UTIL"     { "1-6" }
-            default        { $null }
+    if (-not $isRunning) {
+        if ($script:activeFooterHintRange) {
+            $numRange = $script:activeFooterHintRange
+        } elseif (-not $global:currentActionName -and -not $global:currentActionBorderColor) {
+            $numRange = switch ($global:activeMenu) {
+                "MAIN"         { "1-6" }
+                "SYS_OPT"      { "1-8" }
+                "ADV_TOOLS"    { "1-6" }
+                "SYS_UTIL"     { "1-5" }
+                default        { $null }
+            }
         }
     }
 
@@ -1796,43 +2000,36 @@ function Draw-FullLayout($animate = $true) {
 
         $delay = if ($animate) { 8 } else { 0 }
 
-        # 1. Thanh trên top trước (Top bar text)
+        # Render chrome top-to-bottom first, then populate inner panes to avoid visual flicker
         Draw-TopBarText
         Invoke-StaggeredRevealDelay $delay
 
-        # 2. Rồi thanh ngăn cách (Divider line)
         Draw-TopDivider
         Invoke-StaggeredRevealDelay $delay
 
-            $rightW = [math]::Max(10, $script:termW - 45)
+        $rightW = [math]::Max(10, $script:termW - 45)
         $logBoxH = [math]::Max(3, $script:termH - 10)
         $isVi = ($global:selectedLang -eq "Vietnamese")
 
         $statusTitle = if ($isVi) { "TRẠNG THÁI HỆ THỐNG & CHI TIẾT" } else { "SYSTEM STATUS & DETAILS" }
         $logTitle = if ($isVi) { "${cYellow}NHẬT KÝ${cGreen} HOẠT ĐỘNG" } else { "${cYellow}INPUT${cGreen} / OUTPUT LOG" }
 
-        # 3. Rồi bảng status (Frame of Status Box)
         Draw-Box 44 3 $rightW 6 $statusTitle $cYellow
         Invoke-StaggeredRevealDelay $delay
 
-        # 4. Rồi bảng main (Frame of Left/Main Box)
         Draw-LeftMenuBox
         Invoke-StaggeredRevealDelay $delay
 
-        # 5. Rồi bảng log (Frame of Log Box)
         Draw-Box 44 9 $rightW $logBoxH $logTitle $cGreen
         Invoke-StaggeredRevealDelay $delay
 
-        # 6. Rồi nội dung bảng status
         Update-IdleActivity
         Draw-StatusPane
         Invoke-StaggeredRevealDelay $delay
 
-        # 7. Rồi nội dung bảng main
         Draw-LeftMenuItems $animate
         Invoke-StaggeredRevealDelay $delay
 
-        # 8. Rồi nội dung của bảng log
         Draw-RightLogPane
         Draw-FooterBar
         Set-CursorPos 0 0
@@ -1882,7 +2079,7 @@ function Redraw-CurrentActionBox() {
 $global:leftActionItems = [System.Collections.Generic.List[PSCustomObject]]::new()
 $global:currentYesNoLineIdx = -1
 
-function Start-ActionView($title, $borderColor = $cCyan, $titleEn = $null) {
+function Start-ActionView($title, $borderColor = $cCyan, $titleEn = $null, [switch]$IdleMode) {
     $script:stopRequested = $false
     $script:lastTaskCancelled = $false
     $script:isTaskRunning = $false
@@ -1904,6 +2101,7 @@ function Start-ActionView($title, $borderColor = $cCyan, $titleEn = $null) {
         Register-Translation $cleanTitle $cleanEn
         Register-Translation "Đang chạy: $cleanTitle" "Running: $cleanEn"
         Register-Translation "Hoàn thành: $cleanTitle" "Done: $cleanEn"
+        Register-Translation "Sẵn sàng: $cleanTitle" "Ready: $cleanEn"
     }
 
     $isVi = ($global:selectedLang -eq "Vietnamese")
@@ -1913,8 +2111,14 @@ function Start-ActionView($title, $borderColor = $cCyan, $titleEn = $null) {
     $boxTitle = if ($displayTitle.Length -gt $maxTitleLen) { $displayTitle.Substring(0, $maxTitleLen - 2) + ".." } else { $displayTitle }
     Draw-Box 0 3 43 $leftH $boxTitle $borderColor
 
-    $statusMsg = if ($isVi) { "Đang chạy: $cleanTitle" } else { "Running: $cleanEn" }
-    Set-Activity "RUN" $statusMsg $cYellow
+    if ($IdleMode) {
+        $idleTag = if ($isVi) { "Chờ" } else { "Idle" }
+        $idleMsg = if ($isVi) { "Sẵn sàng: $cleanTitle" } else { "Ready: $cleanEn" }
+        Set-Activity $idleTag $idleMsg $cLightCyan
+    } else {
+        $statusMsg = if ($isVi) { "Đang chạy: $cleanTitle" } else { "Running: $cleanEn" }
+        Set-Activity "RUN" $statusMsg $cYellow
+    }
     Draw-StatusPane
     Draw-FooterBar
 }
@@ -1935,6 +2139,18 @@ function Add-LeftConsoleLineRaw($formattedLine) {
     if ($leftConsoleLines.Count -gt $maxLines) {
         $leftConsoleLines.RemoveAt(0)
         $didScroll = $true
+        for ($ai = $global:leftActionItems.Count - 1; $ai -ge 0; $ai--) {
+            $it = $global:leftActionItems[$ai]
+            if ($null -ne $it.StartLine) {
+                $it.StartLine--
+                $it.EndLine--
+                if ($it.EndLine -lt 0) {
+                    $global:leftActionItems.RemoveAt($ai)
+                } elseif ($it.StartLine -lt 0) {
+                    $it.StartLine = 0
+                }
+            }
+        }
     }
 
     if ($didScroll) {
@@ -2033,8 +2249,12 @@ function Render-LeftConsoleLines($msg, $color = $cWhite) {
 
 function Write-LeftConsole($msg, $color = $cWhite) {
     if ([string]::IsNullOrEmpty($msg)) {
-        $global:leftActionItems.Add([PSCustomObject]@{ Type = 'Blank'; TextVi = ''; TextEn = ''; Color = $color })
+        $sIdx = $leftConsoleLines.Count
+        $itemObj = [PSCustomObject]@{ Type = 'Blank'; TextVi = ''; TextEn = ''; Color = $color; StartLine = $sIdx; EndLine = $sIdx }
+        $global:leftActionItems.Add($itemObj)
+        if ($global:leftActionItems.Count -gt 60) { $global:leftActionItems.RemoveAt(0) }
         Add-LeftConsoleLineRaw "$color$cReset"
+        $itemObj.EndLine = [math]::Max($itemObj.StartLine, $leftConsoleLines.Count - 1)
         return
     }
 
@@ -2044,13 +2264,19 @@ function Write-LeftConsole($msg, $color = $cWhite) {
     $tVi = if ($global:selectedLang -eq "Vietnamese") { $cleanPlain } else { $trans }
     $tEn = if ($global:selectedLang -eq "Vietnamese") { $trans } else { $cleanPlain }
 
-    $global:leftActionItems.Add([PSCustomObject]@{
-        Type   = 'Msg'
-        TextVi = $tVi
-        TextEn = $tEn
-        Color  = $color
-    })
+    $sIdx = $leftConsoleLines.Count
+    $itemObj = [PSCustomObject]@{
+        Type      = 'Msg'
+        TextVi    = $tVi
+        TextEn    = $tEn
+        Color     = $color
+        StartLine = $sIdx
+        EndLine   = $sIdx
+    }
+    $global:leftActionItems.Add($itemObj)
+    if ($global:leftActionItems.Count -gt 60) { $global:leftActionItems.RemoveAt(0) }
     Render-LeftConsoleLines $msg $color
+    $itemObj.EndLine = [math]::Max($itemObj.StartLine, $leftConsoleLines.Count - 1)
 }
 
 function Update-LeftConsoleLine($msg, $color = $cWhite) {
@@ -2071,7 +2297,8 @@ function Update-LeftConsoleLine($msg, $color = $cWhite) {
 
 function Redraw-CurrentActionLines() {
     if (-not $global:currentActionName -and -not $global:currentActionBorderColor) { return }
-    Clear-LeftPane
+    Get-TermSize
+    $prevCount = $leftConsoleLines.Count
     $leftConsoleLines.Clear()
     $isVi = ($global:selectedLang -eq "Vietnamese")
 
@@ -2080,10 +2307,11 @@ function Redraw-CurrentActionLines() {
     $global:currentYesNoLineIdx = -1
 
     foreach ($item in $itemsCopy) {
+        $sIdx = $leftConsoleLines.Count
         if ($item.Type -eq 'Blank') {
             $global:leftActionItems.Add($item)
             Add-LeftConsoleLineRaw "$($item.Color)$cReset"
-                } elseif ($item.Type -eq 'YesNo') {
+        } elseif ($item.Type -eq 'YesNo') {
             $btnYesTxt = if ($isVi) { "[  Có   ]" } else { "[  Yes  ]" }
             $btnNoTxt  = if ($isVi) { "[ Không ]" } else { "[  No  ]" }
             $global:currentYesNoLineIdx = $leftConsoleLines.Count
@@ -2097,8 +2325,53 @@ function Redraw-CurrentActionLines() {
             $global:leftActionItems.Add($item)
             Render-LeftConsoleLines $txt $item.Color
         }
+        $item.StartLine = $sIdx
+        $item.EndLine = [math]::Max($sIdx, $leftConsoleLines.Count - 1)
     }
 
+    $maxY = $script:termH - 3
+    for ($i = $leftConsoleLines.Count; $i -lt $prevCount; $i++) {
+        $rowY = 5 + $i
+        if ($rowY -le $maxY) {
+            Set-CursorPos 2 $rowY
+            [Console]::Write((" " * 39))
+        }
+    }
+
+    Show-LeftBackButton
+    Draw-FooterBar
+}
+
+function Sync-LeftActionMenu([object[]]$items, $feedback = $null) {
+    Get-TermSize
+    $prevCount = $leftConsoleLines.Count
+    $leftConsoleLines.Clear()
+    $global:leftActionItems.Clear()
+    $global:currentYesNoLineIdx = -1
+    $isVi = ($global:selectedLang -eq "Vietnamese")
+
+    foreach ($it in $items) {
+        if ($null -eq $it -or [string]::IsNullOrEmpty($it.Vi) -and [string]::IsNullOrEmpty($it.En)) {
+            Write-LeftConsole "" $(if ($it -and $it.Color) { $it.Color } else { $cWhite })
+        } else {
+            $txt = if ($isVi) { $it.Vi } else { $it.En }
+            Write-LeftConsole $txt $it.Color
+        }
+    }
+    if ($feedback) {
+        Write-LeftConsole ""
+        $fbTxt = if ($isVi) { $feedback.Vi } else { $feedback.En }
+        Write-LeftConsole $fbTxt $feedback.Color
+    }
+
+    $maxY = $script:termH - 3
+    for ($i = $leftConsoleLines.Count; $i -lt $prevCount; $i++) {
+        $rowY = 5 + $i
+        if ($rowY -le $maxY) {
+            Set-CursorPos 2 $rowY
+            [Console]::Write((" " * 39))
+        }
+    }
     Show-LeftBackButton
     Draw-FooterBar
 }
@@ -2128,8 +2401,9 @@ function Write-LeftConsoleProgress($msg, $color = $cYellow) {
         $global:currentProgressMsg = $msg
         Write-LeftConsole " [$sp] $fullClean" $color
     }
-    $actName = if ($global:currentActionName) { $global:currentActionName } else { $msg }
-    Set-Activity $sp (T "Đang chạy: $actName$pStr" "Running: $actName$pStr") $color
+    $actNameVi = if ($global:currentActionTitleVi) { $global:currentActionTitleVi } elseif ($global:currentActionName) { $global:currentActionName } else { $msg }
+    $actNameEn = if ($global:currentActionTitleEn) { $global:currentActionTitleEn } elseif ($global:currentActionName) { $global:currentActionName } else { $msg }
+    Set-ActivityBilingual $sp "Đang chạy: $actNameVi$pStr" "Running: $actNameEn$pStr" $color
 }
 
 # --- [5.7] Spinners & Animations ---
@@ -2139,14 +2413,21 @@ function Get-NextSpinnerFrame() {
     return $sp
 }
 
-function Invoke-ActionWithSpinner($actionBlock, $msg, $color = $cYellow, $minFrames = 8) {
+function Invoke-ActionWithSpinner($actionBlock, $msg, $color = $cYellow, $minFrames = 8, $argList = $null) {
     $script:stopRequested = $false
+    $script:lastTaskCancelled = $false
     $script:isTaskRunning = $true
     Hide-LeftBackButton
+    Draw-StatusPane
     Draw-FooterBar
     Write-LeftConsoleProgress $msg $color
     $psObj = [powershell]::Create()
     $null = $psObj.AddScript($actionBlock.ToString())
+    if ($argList) {
+        foreach ($argItem in $argList) {
+            $null = $psObj.AddArgument($argItem)
+        }
+    }
     $asyncResult = $psObj.BeginInvoke()
     $animFrames = 0
 
@@ -2158,7 +2439,7 @@ function Invoke-ActionWithSpinner($actionBlock, $msg, $color = $cYellow, $minFra
                 try { $psObj.Dispose() } catch {}
                 $script:stopRequested = $false
                 $script:lastTaskCancelled = $true
-                Write-LeftConsole (T " [-] Tác vụ đã bị người dùng hủy." " [-] Task cancelled by user.") $cRed
+                Update-LeftConsoleLine (T " [-] Tác vụ đã bị người dùng hủy." " [-] Task cancelled by user.") $cRed
                 Write-RightLog "WARN" (T "Tác vụ đã bị người dùng hủy: $msg" "Task cancelled by user: $msg") $cYellow
                 Set-Activity "!" (T "Đã hủy tác vụ" "Task cancelled") $cYellow
                 return $null
@@ -2172,22 +2453,29 @@ function Invoke-ActionWithSpinner($actionBlock, $msg, $color = $cYellow, $minFra
         try {
             $res = $psObj.EndInvoke($asyncResult)
         } catch {
-            Write-RightLog "ERROR" (T "Lỗi thao tác ($msg): $_" "Action error ($msg): $_") $cRed
+            $errMsg = "$_"
+            Write-RightLog "ERROR" (T "Lỗi thao tác ($msg): $errMsg" "Action error ($msg): $errMsg") $cRed
+            Set-Activity "!" (T "Lỗi thao tác: $errMsg" "Action error: $errMsg") $cRed
         }
         return $res
     } finally {
+        $script:adapterLoading = $false
         $script:isTaskRunning = $false
         $script:stopRequested = $false
         try { $psObj.Dispose() } catch {}
-        if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-            Show-LeftBackButton
+        if (-not (Test-IsAnyTaskRunning)) {
+            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
+                Show-LeftBackButton
+            }
+            Redraw-CurrentActionBox
+            Draw-StatusPane
+            Draw-FooterBar
         }
-        Draw-FooterBar
     }
 }
 
-function Invoke-ScriptWithSpinner($scriptBlock, $msg, $color = $cYellow) {
-    $res = Invoke-ActionWithSpinner $scriptBlock $msg $color 1
+function Invoke-ScriptWithSpinner($scriptBlock, $msg, $color = $cYellow, $argList = $null) {
+    $res = Invoke-ActionWithSpinner $scriptBlock $msg $color 1 $argList
     return ($res -ne $null)
 }
 
@@ -2196,10 +2484,12 @@ function Invoke-StaggeredRevealDelay($delayMs = 20) {
 }
 
 function Wait-LeftReturn() {
+    if ($script:pendingBreadcrumbNav) { return }
     $script:isTaskRunning = $false
     $script:stopRequested = $false
     $script:lastBackBtnRender = $null
     Show-LeftBackButton -force
+    Draw-StatusPane
     Draw-FooterBar
 
     Start-Sleep -Milliseconds 250
@@ -2245,27 +2535,8 @@ function Wait-LeftReturn() {
                 $posY = $mEvent.dwMousePosition.Y
                 $isLeftDown = ($mEvent.dwButtonState -band 1) -ne 0
 
-                $target = Get-HoverTarget $posX $posY
-                if ($target -ne $script:currentHoverTarget) {
-                    $oldTarget = $script:currentHoverTarget
-                    $script:currentHoverTarget = $target
-                    if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                        Draw-TopMenuBar
-                    }
-                    if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                        Draw-StatusPane
-                    }
-                    if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                        Draw-RightLogPane
-                    }
-                    if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                        if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                            Show-LeftBackButton $target
-                        } else {
-                            Hide-LeftBackButton
-                        }
-                    }
-                }
+                Update-GlobalHover $posX $posY | Out-Null
+                $target = $script:currentHoverTarget
 
                 if ($isLeftDown -and -not $script:wasLeftDown) {
                     $script:wasLeftDown = $true
@@ -2274,7 +2545,7 @@ function Wait-LeftReturn() {
                         break
                     }
                     $res = Handle-GlobalClick $posX $posY
-                    if ($res -eq "BREADCRUMB_NAV") {
+                    if ($res -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav) {
                         $waiting = $false
                         break
                     }
@@ -2290,6 +2561,7 @@ function Wait-LeftReturn() {
     $leftConsoleLines.Clear(); $global:leftActionItems.Clear(); $global:currentYesNoLineIdx = -1
     $global:currentActionName = $null
     $global:currentActionBorderColor = $null
+    if ($script:pendingBreadcrumbNav) { return }
     Update-IdleActivity
     Draw-LeftMenu $false
     Draw-StatusPane
@@ -2362,19 +2634,53 @@ function Handle-ListMouseWheel($delta, $isOverHScroll, [ref]$vertOffset, [ref]$h
     return ($vertOffset.Value -ne $oldV -or $horizOffset.Value -ne $oldH)
 }
 
-# --- Activity Status & Dynamic Back Button ---
 # --- [6.1] Activity & Back Button ---
 function Set-Activity($tag, $msg, $color) {
     if (-not $color) { $color = $cDim }
+    $global:activityTag = $tag
+    $global:activityVi = $null
+    $global:activityEn = $null
     $global:activityStatus = "[$tag] $msg"
+    $global:activityColor = $color
+    Draw-ActivityLine
+}
+
+function Set-ActivityBilingual($tag, $viMsg, $enMsg, $color) {
+    if (-not $color) { $color = $cDim }
+    $global:activityTag = $tag
+    $global:activityVi = $viMsg
+    $global:activityEn = $enMsg
+    $isVi = ($global:selectedLang -eq "Vietnamese")
+    $global:activityStatus = "[$tag] $(if ($isVi) { $viMsg } else { $enMsg })"
     $global:activityColor = $color
     Draw-ActivityLine
 }
 
 function Test-IsAnyTaskRunning() {
     try { if ($script:currentRunningProc -and -not $script:currentRunningProc.HasExited) { return $true } } catch {}
-    if ($script:isTaskRunning) { return $true }
+    if ($script:isTaskRunning -or $script:isBatchTaskRunning) { return $true }
     return $false
+}
+
+function Enter-BatchTask() {
+    $script:batchTaskDepth++
+    $script:isBatchTaskRunning = $true
+    Hide-LeftBackButton
+    Draw-StatusPane
+    Draw-FooterBar
+}
+
+function Exit-BatchTask() {
+    if ($script:batchTaskDepth -gt 0) { $script:batchTaskDepth-- }
+    $script:isBatchTaskRunning = ($script:batchTaskDepth -gt 0)
+    if (-not (Test-IsAnyTaskRunning)) {
+        if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
+            Show-LeftBackButton
+        }
+        Redraw-CurrentActionBox
+        Draw-StatusPane
+        Draw-FooterBar
+    }
 }
 
 function Hide-LeftBackButton() {
@@ -2419,10 +2725,10 @@ function Show-LeftBackButton($target = $null, [switch]$force) {
         $cYellow
     }
 
-    $btnStartX = if ($isVi) { 30 } else { 32 }
-    $btnInner = "$boxBorderCol$chrRD$btnStyle$backTxt$cReset$boxBorderCol$chrLD"
+    $leadBorder = if ($isVi) { "" } else { $chrLine * 2 }
+    $btnInner = "$boxBorderCol$leadBorder$chrRD$btnStyle$backTxt$cReset$boxBorderCol$chrLD"
 
-    Set-CursorPos $btnStartX 3
+    Set-CursorPos 30 3
     Write-Host $btnInner -NoNewline
     $script:lastBackBtnRender = $stateKey
     Set-CursorPos 0 0
@@ -2432,8 +2738,12 @@ function Draw-ActivityLine() {
     $rightW = [math]::Max(10, $script:termW - 45)
     $isVi = ($global:selectedLang -eq "Vietnamese")
     $actLabel = if ($isVi) { " Hoạt động: " } else { " Activity: " }
-    $targetLang = if ($isVi) { "Vietnamese" } else { "English" }
-    $actText = Get-TranslatedString $global:activityStatus $targetLang
+    if ($global:activityVi -and $global:activityEn) {
+        $actText = "[$($global:activityTag)] $(if ($isVi) { $global:activityVi } else { $global:activityEn })"
+    } else {
+        $targetLang = if ($isVi) { "Vietnamese" } else { "English" }
+        $actText = Get-TranslatedString $global:activityStatus $targetLang
+    }
     $global:activityStatus = $actText
 
     $isProcRunning = Test-IsAnyTaskRunning
@@ -2468,7 +2778,6 @@ function Draw-ActivityLine() {
     }
 }
 
-# --- Breadcrumb Trail Rendering & Click Routing ---
 # --- [6.2] Breadcrumb Engine ---
 function Get-BreadcrumbPath() {
     $path = [System.Collections.Generic.List[PSCustomObject]]::new()
@@ -2601,7 +2910,6 @@ function Draw-Breadcrumb() {
     Set-CursorPos 0 0
 }
 
-# --- Mouse Routing & Hit Testing ---
 # --- [6.3] Mouse Hit-Testing ---
 $script:statusBoundsCache = $null
 $script:statusBoundsKey = ""
@@ -2647,11 +2955,11 @@ function Get-StatusControlBounds() {
 
 function Get-HoverTarget($posX, $posY) {
     if ($posY -eq 0) {
-        $exitX = [math]::Max(30, $script:termW - 7)
-        if ($posX -ge 1 -and $posX -le 6) { return "TOP_VIEW" }
-        if ($posX -ge 10 -and $posX -le 17) { return "TOP_GITHUB" }
-        if ($posX -ge 21 -and $posX -le 25) { return "TOP_LOG" }
-        if ($posX -ge $exitX -and $posX -le ($exitX + 5)) { return "TOP_EXIT" }
+        $tb = Get-TopBarControlBounds
+        if ($posX -ge $tb.ViewStart -and $posX -le $tb.ViewEnd) { return "TOP_VIEW" }
+        if ($posX -ge $tb.GithubStart -and $posX -le $tb.GithubEnd) { return "TOP_GITHUB" }
+        if ($posX -ge $tb.LogStart -and $posX -le $tb.LogEnd) { return "TOP_LOG" }
+        if ($posX -ge $tb.ExitStart -and $posX -le $tb.ExitEnd) { return "TOP_EXIT" }
     }
     if ($posY -eq 1) {
         if ($global:viewMenuOpen) {
@@ -2737,6 +3045,35 @@ function Get-HoverTarget($posX, $posY) {
     return "NONE"
 }
 
+function Update-GlobalHover($posX, $posY) {
+    $target = Get-HoverTarget $posX $posY
+    if ($target -ne $script:currentHoverTarget) {
+        $oldTarget = $script:currentHoverTarget
+        $script:currentHoverTarget = $target
+        if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
+            Draw-TopMenuBar
+        }
+        if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
+            Draw-StatusPane
+        }
+        if (($target.StartsWith("LEFT_ITEM_") -or $oldTarget.StartsWith("LEFT_ITEM_")) -and -not $global:currentActionName) {
+            Draw-LeftMenuItems $false
+        }
+        if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
+            Draw-RightLogPane
+        }
+        if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
+            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
+                Show-LeftBackButton $(if ($target -eq "BACK_BTN") { "HOVER" } else { "NORMAL" })
+            } else {
+                Hide-LeftBackButton
+            }
+        }
+        return $true
+    }
+    return $false
+}
+
 function Handle-GlobalClick($posX, $posY) {
     try {
     $target = Get-HoverTarget $posX $posY
@@ -2756,35 +3093,28 @@ function Handle-GlobalClick($posX, $posY) {
         }
         "LOG_OPEN"   { $global:logMenuOpen = $false; Draw-TopMenuBar; Invoke-OpenFileLog; return "HANDLED" }
         "LOG_FOLDER" { $global:logMenuOpen = $false; Draw-TopMenuBar; Invoke-OpenLogFolder; return "HANDLED" }
-        "LOG_EXPORT" { $global:logMenuOpen = $false; Draw-TopMenuBar; Invoke-ExportLogDialog; return "HANDLED" }
-        "TOP_EXIT"   { Write-RightLog "IN" (T "Đang thoát..." "Exiting...") $cYellow; Terminate-AllChildProcesses; [System.Environment]::Exit(0); return "HANDLED" }
-        "LANG_ENG"   {
-            $global:selectedLang = "English"
-            Write-RightLog "IN" (T "Đã chuyển sang Tiếng Anh" "Language set to English") $cCyan
-            if (-not $global:currentActionName -and -not $global:currentActionBorderColor) {
-                Draw-FullLayout
-            } else {
-                Redraw-CurrentActionBox
-                Redraw-CurrentActionLines
-                Draw-TopMenuBar
-                Draw-StatusPane
-                Draw-FooterBar
-                if ($global:onLanguageChanged) {
-                    try { & $global:onLanguageChanged } catch {}
-                }
+        "LOG_EXPORT" {
+            if (Test-IsAnyTaskRunning) {
+                Write-RightLog "#" (T "Thao tác bị chặn: Tác vụ đang chạy" "Action blocked: Task is running") $cYellow
+                return "HANDLED"
             }
-            return "LANG_CHANGED"
+            $global:logMenuOpen = $false; Draw-TopMenuBar; Invoke-ExportLogDialog; return "HANDLED"
         }
-        "LANG_VIE"   {
-            $global:selectedLang = "Vietnamese"
-            Write-RightLog "IN" (T "Đã chuyển sang Tiếng Việt" "Language set to Vietnamese") $cCyan
+        "TOP_EXIT"   { Write-RightLog "IN" (T "Đang thoát..." "Exiting...") $cYellow; Invoke-CleanExit; [System.Environment]::Exit(0); return "HANDLED" }
+        { $_ -in @("LANG_ENG", "LANG_VIE") } {
+            $global:selectedLang = if ($target -eq "LANG_VIE") { "Vietnamese" } else { "English" }
+            Write-RightLog "IN" (T "Đã chuyển sang Tiếng Việt" "Language set to English") $cCyan
             if (-not $global:currentActionName -and -not $global:currentActionBorderColor) {
-                Draw-FullLayout
+                Draw-FullLayout $false
             } else {
                 Redraw-CurrentActionBox
-                Redraw-CurrentActionLines
+                if (-not $global:onLanguageChanged -and -not (Test-IsAnyTaskRunning)) {
+                    Redraw-CurrentActionLines
+                }
+                Draw-RightPaneTitles
                 Draw-TopMenuBar
                 Draw-StatusPane
+                Draw-RightLogPane
                 Draw-FooterBar
                 if ($global:onLanguageChanged) {
                     try { & $global:onLanguageChanged } catch {}
@@ -2799,86 +3129,59 @@ function Handle-GlobalClick($posX, $posY) {
             }
             Invoke-MenuBack; return "HANDLED"
         }
-        "STATUS_DRIVE"  { Invoke-CycleTargetDrive; return "HANDLED" }
-        "STATUS_ADMIN"  { Invoke-ElevateAdmin; return "HANDLED" }
-        "STATUS_EXPERT" { Invoke-Options; if ($global:onLanguageChanged) { try { & $global:onLanguageChanged } catch {} }; return "HANDLED" }
+        "STATUS_DRIVE"  {
+            if (Test-IsAnyTaskRunning) {
+                Write-RightLog "#" (T "Thao tác bị chặn: Tác vụ đang chạy" "Action blocked: Task is running") $cYellow
+                return "HANDLED"
+            }
+            Invoke-CycleTargetDrive; return "HANDLED"
+        }
+        "STATUS_ADMIN"  {
+            if (Test-IsAnyTaskRunning) {
+                Write-RightLog "#" (T "Thao tác bị chặn: Tác vụ đang chạy" "Action blocked: Task is running") $cYellow
+                return "HANDLED"
+            }
+            Invoke-ElevateAdmin; return "HANDLED"
+        }
+        "STATUS_EXPERT" {
+            if (Test-IsAnyTaskRunning) {
+                Write-RightLog "#" (T "Thao tác bị chặn: Tác vụ đang chạy" "Action blocked: Task is running") $cYellow
+                return "HANDLED"
+            }
+            Invoke-Options; if ($global:onLanguageChanged) { try { & $global:onLanguageChanged } catch {} }; return "HANDLED"
+        }
         "ACTIVITY_STOP" {
             $script:stopRequested = $true
             $script:lastTaskCancelled = $true
             Write-RightLog "WARN" (T "Người dùng yêu cầu HỦY tác vụ." "User requested to CANCEL task.") $cRed
             return "HANDLED"
         }
-        "BREADCRUMB_MAIN" {
+        { $_ -in @("BREADCRUMB_MAIN", "BREADCRUMB_ADV_TOOLS", "BREADCRUMB_SYS_OPT", "BREADCRUMB_SYS_UTIL") } {
             if (Test-IsAnyTaskRunning) {
                 Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
                 return "HANDLED"
             }
+            $navMenu = $target.Substring(11)
             $wasInAction = ($global:currentActionName -or $leftConsoleLines.Count -gt 0)
-            $global:navTarget = "MAIN"
+            $script:pendingBreadcrumbNav = $navMenu
+            $global:navTarget = $navMenu
             $global:actionBreadcrumbs.Clear()
             $global:currentActionName = $null
+            $global:currentActionTitleVi = $null
+            $global:currentActionTitleEn = $null
             $global:currentActionBorderColor = $null
+            $global:onLanguageChanged = $null
             $leftConsoleLines.Clear()
-            $global:activeMenu = "MAIN"
-            Draw-LeftMenu $false
-            Draw-StatusPane
-            Write-RightLog "$" (T "Chuyển menu: Menu chính" "Switched menu: Main Menu") $cDim
-            if ($wasInAction) { $script:skipFinallyRedraw = $true }
-            return "BREADCRUMB_NAV"
-        }
-        "BREADCRUMB_ADV_TOOLS" {
-            if (Test-IsAnyTaskRunning) {
-                Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
-                return "HANDLED"
+            $script:lastActionEscPressed = $true
+            $mLabel = switch ($navMenu) {
+                "ADV_TOOLS" { T "Chuyển menu: Công cụ nâng cao" "Switched menu: Advanced Tools" }
+                "SYS_OPT"   { T "Chuyển menu: Tối ưu hệ thống" "Switched menu: System Optimization" }
+                "SYS_UTIL"  { T "Chuyển menu: Tiện ích hệ thống" "Switched menu: System Utilities" }
+                default     { T "Chuyển menu: Menu chính" "Switched menu: Main Menu" }
             }
-            $wasInAction = ($global:currentActionName -or $leftConsoleLines.Count -gt 0)
-            $global:navTarget = "ADV_TOOLS"
-            $global:actionBreadcrumbs.Clear()
-            $global:currentActionName = $null
-            $global:currentActionBorderColor = $null
-            $leftConsoleLines.Clear()
-            $global:activeMenu = "ADV_TOOLS"
-            Draw-LeftMenu $false
-            Draw-StatusPane
-            Write-RightLog "$" (T "Chuyển menu: Công cụ nâng cao" "Switched menu: Advanced Tools") $cDim
+            Write-RightLog "$" $mLabel $cDim
             if ($wasInAction) { $script:skipFinallyRedraw = $true }
-            return "BREADCRUMB_NAV"
-        }
-        "BREADCRUMB_SYS_OPT" {
-            if (Test-IsAnyTaskRunning) {
-                Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
-                return "HANDLED"
-            }
-            $wasInAction = ($global:currentActionName -or $leftConsoleLines.Count -gt 0)
-            $global:navTarget = "SYS_OPT"
-            $global:actionBreadcrumbs.Clear()
-            $global:currentActionName = $null
-            $global:currentActionBorderColor = $null
-            $leftConsoleLines.Clear()
-            $global:activeMenu = "SYS_OPT"
-            Draw-LeftMenu $false
-            Draw-StatusPane
-            Write-RightLog "$" (T "Chuyển menu: Tối ưu hệ thống" "Switched menu: System Optimization") $cDim
-            if ($wasInAction) { $script:skipFinallyRedraw = $true }
-            return "BREADCRUMB_NAV"
-        }
-        "BREADCRUMB_SYS_UTIL" {
-            if (Test-IsAnyTaskRunning) {
-                Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
-                return "HANDLED"
-            }
-            $wasInAction = ($global:currentActionName -or $leftConsoleLines.Count -gt 0)
-            $global:navTarget = "SYS_UTIL"
-            $global:actionBreadcrumbs.Clear()
-            $global:currentActionName = $null
-            $global:currentActionBorderColor = $null
-            $leftConsoleLines.Clear()
-            $global:activeMenu = "SYS_UTIL"
-            Draw-LeftMenu $false
-            Draw-StatusPane
-            Write-RightLog "$" (T "Chuyển menu: Tiện ích hệ thống" "Switched menu: System Utilities") $cDim
-            if ($wasInAction) { $script:skipFinallyRedraw = $true }
-            return "BREADCRUMB_NAV"
+            return "NAV_JUMP"
         }
         "BREADCRUMB_WINGET" {
             if (Test-IsAnyTaskRunning) {
@@ -2887,7 +3190,7 @@ function Handle-GlobalClick($posX, $posY) {
             }
             $global:navTarget = "WINGET"
             Write-RightLog "$" (T "Chuyển menu: Quản lý Winget" "Switched menu: Winget Manager") $cDim
-            return "BREADCRUMB_NAV"
+            return "NAV_JUMP"
         }
     }
     return "NONE"
@@ -2897,22 +3200,31 @@ function Handle-GlobalClick($posX, $posY) {
     }
 }
 
-# --- Input Controllers & Keyboard Processing ---
 # --- [6.4] Input & Console Events ---
 function Lock-Input($durationMs = 500) {
-    $script:inputLockedUntil = [Environment]::TickCount + $durationMs
+    $script:inputLockTick = [Environment]::TickCount
+    $script:inputLockDuration = $durationMs
     Write-DebugLog "&&" "Input locked for ${durationMs}ms"
     $script:currentHoverTarget = "NONE"
     $script:currentClickTarget = "NONE"
-    if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
-        try {
-            $hIn = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
-            [ConsoleMouse]::FlushConsoleInputBuffer($hIn) | Out-Null
-        } catch {}
+    try {
+        $hIn = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
+        [ConsoleMouse]::FlushConsoleInputBuffer($hIn) | Out-Null
+    } catch {}
+}
+
+function Test-IsInputLocked() {
+    if ($script:inputLockDuration -le 0) { return $false }
+    if ([math]::Abs([Environment]::TickCount - $script:inputLockTick) -lt $script:inputLockDuration) {
+        return $true
     }
+    $script:inputLockDuration = 0
+    return $false
 }
 
 function Get-LeftInput($prompt, $initialValue = "") {
+    if ($script:pendingBreadcrumbNav) { return $null }
+    $script:lastActionEscPressed = $false
     if ($prompt) {
         Write-LeftConsole "${prompt}:" $cYellow
     }
@@ -2920,6 +3232,7 @@ function Get-LeftInput($prompt, $initialValue = "") {
     Draw-FooterBar
 
     $global:leftActionItems.Add([PSCustomObject]@{ Type = 'Input'; Color = $cWhite; TextVi = ''; TextEn = '' })
+    if ($global:leftActionItems.Count -gt 60) { $global:leftActionItems.RemoveAt(0) }
     Add-LeftConsoleLineRaw "$cWhite> $cReset"
     $inputBuffer = if ($initialValue) { [string]$initialValue } else { "" }
     $cursorPos = $inputBuffer.Length
@@ -2995,79 +3308,6 @@ function Get-LeftInput($prompt, $initialValue = "") {
 
     Render-InputLine
 
-    # Fallback mode if ConsoleMouse is not loaded
-    if (-not (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type)) {
-        while ($true) {
-            if ([Console]::KeyAvailable) {
-                $key = [Console]::ReadKey($true)
-                $cursorVisible = $true
-                $lastBlinkTick = [Environment]::TickCount
-
-                $isCtrlV = ($key.Key -eq [ConsoleKey]::V -and ($key.Modifiers -band [ConsoleModifiers]::Control)) -or ($key.KeyChar -eq [char]0x16)
-                if ($isCtrlV) {
-                    $clip = ""
-                    try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue; $clip = [System.Windows.Forms.Clipboard]::GetText() } catch {}
-                    if ($clip) {
-                        $clipClean = $clip -replace "[\r\n]", ""
-                        $inputBuffer = $inputBuffer.Substring(0, $cursorPos) + $clipClean + $inputBuffer.Substring($cursorPos)
-                        $cursorPos += $clipClean.Length
-                        Render-InputLine
-                    }
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::Enter) { break }
-                if ($key.Key -eq [ConsoleKey]::Escape) { $inputBuffer = ""; break }
-                if ($key.Key -eq [ConsoleKey]::LeftArrow) {
-                    if ($cursorPos -gt 0) { $cursorPos--; Render-InputLine }
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::RightArrow) {
-                    if ($cursorPos -lt $inputBuffer.Length) { $cursorPos++; Render-InputLine }
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::Home) {
-                    $cursorPos = 0; Render-InputLine
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::End) {
-                    $cursorPos = $inputBuffer.Length; Render-InputLine
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::Delete) {
-                    if ($cursorPos -lt $inputBuffer.Length) {
-                        $inputBuffer = $inputBuffer.Substring(0, $cursorPos) + $inputBuffer.Substring($cursorPos + 1)
-                        Render-InputLine
-                    }
-                    continue
-                }
-                if ($key.Key -eq [ConsoleKey]::Backspace) {
-                    if ($cursorPos -gt 0) {
-                        $inputBuffer = $inputBuffer.Substring(0, $cursorPos - 1) + $inputBuffer.Substring($cursorPos)
-                        $cursorPos--
-                        Render-InputLine
-                    }
-                    continue
-                }
-                if (-not [char]::IsControl($key.KeyChar) -or [int]$key.KeyChar -ge 32) {
-                    $inputBuffer = $inputBuffer.Substring(0, $cursorPos) + $key.KeyChar + $inputBuffer.Substring($cursorPos)
-                    $cursorPos++
-                    Render-InputLine
-                }
-            } else {
-                $now = [Environment]::TickCount
-                if (($now - $lastBlinkTick) -gt 450) {
-                    $cursorVisible = -not $cursorVisible
-                    $lastBlinkTick = $now
-                    Render-InputLine
-                }
-            }
-            Start-Sleep -Milliseconds 30
-        }
-        $finalDisplay = if ($inputBuffer.Length -gt 35) { $inputBuffer.Substring(0, 32) + "..." } else { $inputBuffer }
-        Update-LeftConsoleLine "> $finalDisplay" $cWhite
-        return [string]$inputBuffer
-    }
-
     # Native ConsoleMouse Input Loop
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
     try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {}
@@ -3078,7 +3318,7 @@ function Get-LeftInput($prompt, $initialValue = "") {
         Start-Sleep -Milliseconds 25
 
         $now = [Environment]::TickCount
-        if (($now - $lastBlinkTick) -gt 450) {
+        if ([math]::Abs($now - $lastBlinkTick) -gt 450) {
             $cursorVisible = -not $cursorVisible
             $lastBlinkTick = $now
             Render-InputLine
@@ -3100,6 +3340,9 @@ function Get-LeftInput($prompt, $initialValue = "") {
                 $script:termSizeDirty = $true
                 Get-TermSize -force
                 Draw-FullLayout $false
+                Redraw-CurrentActionBox
+                Redraw-CurrentActionLines
+                Draw-FooterBar
                 Render-InputLine
                 continue
             }
@@ -3132,10 +3375,12 @@ function Get-LeftInput($prompt, $initialValue = "") {
                 }
 
                 if ($vk -eq 0x0D) { # Enter
+                    $script:lastActionEscPressed = $false
                     $reading = $false
                     break
                 }
                 if ($vk -eq 0x1B) { # ESC
+                    $script:lastActionEscPressed = $true
                     $inputBuffer = ""
                     $reading = $false
                     break
@@ -3211,12 +3456,15 @@ function Get-LeftInput($prompt, $initialValue = "") {
                         $lastBlinkTick = [Environment]::TickCount
                         Render-InputLine
                     }
-                } elseif ($isLeftDown) {
+                } elseif ($isLeftDown -and -not $script:wasLeftDown) {
+                    $script:wasLeftDown = $true
                     $target = Get-HoverTarget $posX $posY
                     if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
                         if ($target.StartsWith("BREADCRUMB_")) {
-                            Handle-GlobalClick $posX $posY | Out-Null
+                            $res = Handle-GlobalClick $posX $posY
+                            if ($res -eq "HANDLED") { continue }
                         }
+                        $script:lastActionEscPressed = $true
                         $inputBuffer = ""
                         $reading = $false
                         break
@@ -3227,41 +3475,72 @@ function Get-LeftInput($prompt, $initialValue = "") {
                             Render-InputLine
                         }
                     }
+                } elseif (-not $isLeftDown) {
+                    $script:wasLeftDown = $false
                 }
 
                 # Mouse Hover Detection during input mode
-                $target = Get-HoverTarget $posX $posY
-                if ($target -ne $script:currentHoverTarget) {
-                    $oldTarget = $script:currentHoverTarget
-                    $script:currentHoverTarget = $target
-                    if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                        Draw-TopMenuBar
-                        Render-InputLine
-                    }
-                    if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                        Draw-StatusPane
-                        Render-InputLine
-                    }
-                    if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                        Draw-RightLogPane
-                        Render-InputLine
-                    }
-                    if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                        Show-LeftBackButton $target
-                        Render-InputLine
-                    }
+                if (Update-GlobalHover $posX $posY) {
+                    Render-InputLine
                 }
             }
         }
     }
 
+    if ($script:pendingBreadcrumbNav -or $global:navTarget -eq "WINGET") {
+        return $null
+    }
     $finalDisplay = if ($inputBuffer.Length -gt 35) { $inputBuffer.Substring(0, 32) + "..." } else { $inputBuffer }
     Update-LeftConsoleLine "> $finalDisplay" $cWhite
     Hide-LeftBackButton
     return [string]$inputBuffer
 }
 
+function Get-LeftActionBlockAtLine($lIdx, $validKeys) {
+    if ($lIdx -lt 0 -or $lIdx -ge $leftConsoleLines.Count) { return $null }
+    $startL = $lIdx
+    $endL = $lIdx
+    foreach ($it in $global:leftActionItems) {
+        if ($null -ne $it.StartLine -and $null -ne $it.EndLine -and $lIdx -ge $it.StartLine -and $lIdx -le $it.EndLine) {
+            $startL = $it.StartLine
+            $endL = $it.EndLine
+            break
+        }
+    }
+    $firstIdx = [math]::Max(0, [math]::Min($leftConsoleLines.Count - 1, $startL))
+    $rawFirst = $script:AnsiRegex.Replace($leftConsoleLines[$firstIdx], "").Trim()
+    if ($rawFirst -match "\[ESC\]") {
+        return [PSCustomObject]@{ Key = "ESC"; StartLine = $startL; EndLine = $endL }
+    }
+    $matchKeys = @($validKeys | Where-Object { $_ -and $_ -notin @('LANG_CHANGED', 'Q') })
+    foreach ($k in $matchKeys) {
+        $ek = [regex]::Escape($k)
+        if ($rawFirst -match "\[$ek\]" -or $rawFirst -match "^#?$ek[\.\)\]:\s]") {
+            return [PSCustomObject]@{ Key = $k; StartLine = $startL; EndLine = $endL }
+        }
+    }
+    return $null
+}
+
+function Format-FooterHintRange($validKeys) {
+    $keys = @($validKeys | Where-Object { $_ -and $_ -notin @('Q', 'ESC', 'LANG_CHANGED') })
+    if ($keys.Count -eq 0) { return $null }
+    $nums = @($keys | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
+    $alphas = @($keys | Where-Object { $_ -notmatch '^\d+$' })
+    $parts = @()
+    if ($nums.Count -gt 0) {
+        if ($nums.Count -eq 1) { $parts += "$($nums[0])" }
+        elseif ($nums[$nums.Count - 1] - $nums[0] -eq ($nums.Count - 1)) { $parts += "$($nums[0])-$($nums[$nums.Count - 1])" }
+        else { $parts += ($nums -join '/') }
+    }
+    if ($alphas.Count -gt 0) {
+        $parts += ($alphas -join '/')
+    }
+    return ($parts -join ', ')
+}
+
 function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
+    if ($script:pendingBreadcrumbNav) { return $null }
     $isYesNo = ($validKeys.Count -eq 2 -and 'Y' -in $validKeys -and 'N' -in $validKeys)
     $global:currentYesNoLineIdx = -1
     if ($prompt) {
@@ -3271,53 +3550,26 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
             Write-LeftConsole "$prompt" $cYellow
             Write-LeftConsole ""
             $global:currentYesNoLineIdx = $leftConsoleLines.Count
-            $global:leftActionItems.Add([PSCustomObject]@{ Type = 'YesNo'; Color = $cWhite; TextVi = ''; TextEn = '' })
+            $ynItem = [PSCustomObject]@{ Type = 'YesNo'; Color = $cWhite; TextVi = ''; TextEn = ''; StartLine = $global:currentYesNoLineIdx; EndLine = $global:currentYesNoLineIdx }
+            $global:leftActionItems.Add($ynItem)
+            if ($global:leftActionItems.Count -gt 60) { $global:leftActionItems.RemoveAt(0) }
+            Add-LeftConsoleLineRaw "       $cGreen$btnYesTxt$cReset        $cRed$btnNoTxt$cReset"
+            $ynItem.StartLine = $global:currentYesNoLineIdx
+            $ynItem.EndLine = $global:currentYesNoLineIdx
         } else {
-            Write-LeftConsole "$prompt ($($validKeys -join '/')): " $cYellow
+            Write-LeftConsole "$prompt" $cYellow
         }
     }
+    $script:activeFooterHintRange = if ($isYesNo) { $null } else { Format-FooterHintRange $validKeys }
     Show-LeftBackButton
     Draw-FooterBar
-    if (-not (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type)) {
-        $swFall = [System.Diagnostics.Stopwatch]::StartNew()
-        while ($true) {
-            if ($timeoutMs -gt 0 -and $swFall.ElapsedMilliseconds -ge $timeoutMs) {
-                return "TIMEOUT"
-            }
-            if ([Console]::KeyAvailable) {
-                $key = [Console]::ReadKey($true)
-                if ($isYesNo -and ($key.Key -eq 'Enter' -or $key.KeyChar -eq 'y' -or $key.KeyChar -eq 'Y')) {
-                    $script:lastActionEscPressed = $false
-                    Hide-LeftBackButton
-                    return 'Y'
-                }
-                if ($isYesNo -and ($key.Key -eq 'Escape' -or $key.KeyChar -eq 'n' -or $key.KeyChar -eq 'N')) {
-                    $script:lastActionEscPressed = ($key.Key -eq 'Escape')
-                    Hide-LeftBackButton
-                    return 'N'
-                }
-                if ($key.Key -eq 'Escape') {
-                    $script:lastActionEscPressed = $true
-                    Hide-LeftBackButton
-                    return $null
-                }
-                $char = $key.KeyChar.ToString().ToUpper()
-                if ($char -in $validKeys) {
-                    $script:lastActionEscPressed = $false
-                    if ($prompt) { Write-LeftConsole " -> $char" $cGreen }
-                    Hide-LeftBackButton
-                    return $char
-                }
-            }
-            Start-Sleep -Milliseconds 50
-        }
-    }
 
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
     try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {}
     $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
-    $lastHoverLine = if ($script:lastMenuHoverLine -ge 0 -and $script:lastMenuHoverLine -lt $leftConsoleLines.Count) { $script:lastMenuHoverLine } else { -1 }
-    $lastHoverSub = if ($lastHoverLine -ge 0) { $script:lastMenuHoverSub } else { 0 }
+    $lastHoverStart = if ($script:lastMenuHoverLine -ge 0 -and $script:lastMenuHoverLine -lt $leftConsoleLines.Count) { $script:lastMenuHoverLine } else { -1 }
+    $lastHoverEnd = if ($lastHoverStart -ge 0 -and $script:lastMenuHoverEnd -ge $lastHoverStart -and $script:lastMenuHoverEnd -lt $leftConsoleLines.Count) { $script:lastMenuHoverEnd } else { $lastHoverStart }
+    $lastHoverSub = if ($lastHoverStart -ge 0) { $script:lastMenuHoverSub } else { 0 }
     $swMouse = [System.Diagnostics.Stopwatch]::StartNew()
     $isTimingOut = $false
 
@@ -3325,7 +3577,8 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
         while ($true) {
             if ($timeoutMs -gt 0 -and $swMouse.ElapsedMilliseconds -ge $timeoutMs) {
                 $isTimingOut = $true
-                $script:lastMenuHoverLine = $lastHoverLine
+                $script:lastMenuHoverLine = $lastHoverStart
+                $script:lastMenuHoverEnd = $lastHoverEnd
                 $script:lastMenuHoverSub = $lastHoverSub
                 return "TIMEOUT"
             }
@@ -3344,14 +3597,12 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
                 if ($rec.EventType -eq 4) {
                     $script:termSizeDirty = $true
                     Get-TermSize -force
-                    Draw-FullLayout
-                    Clear-LeftPane
-                    Show-LeftBackButton
-                    for ($l = 0; $l -lt $leftConsoleLines.Count; $l++) {
-                        Set-CursorPos 2 (5 + $l)
-                        [Console]::Write($leftConsoleLines[$l])
-                    }
-                    $lastHoverLine = -1
+                    Draw-FullLayout $false
+                    Redraw-CurrentActionBox
+                    Redraw-CurrentActionLines
+                    Draw-FooterBar
+                    $lastHoverStart = -1
+                    $lastHoverEnd = -1
                     continue
                 }
 
@@ -3359,11 +3610,13 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
                     $vk = $rec.KeyEvent.wVirtualKeyCode
                     $char = $rec.KeyEvent.UnicodeChar.ToString().ToUpper()
                     if ($isYesNo -and ($vk -eq 0x0D -or $char -eq 'Y')) {
+                        $script:lastActionEscPressed = $false
                         Lock-Input 300
                         Hide-LeftBackButton
                         return 'Y'
                     }
                     if ($isYesNo -and ($vk -eq 0x1B -or $char -eq 'N')) {
+                        $script:lastActionEscPressed = ($vk -eq 0x1B)
                         Lock-Input 300
                         Hide-LeftBackButton
                         return 'N'
@@ -3373,7 +3626,7 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
                         Lock-Input 300
                         return $null
                     }
-                    if ($char -in $validKeys) {
+                    if ($char -in $validKeys -and $char -ne 'LANG_CHANGED') {
                         $script:lastActionEscPressed = $false
                         Lock-Input 300
                         Hide-LeftBackButton
@@ -3389,205 +3642,131 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
                     $posY = $mEvent.dwMousePosition.Y
                     $isLeftDown = ($mEvent.dwButtonState -band 1) -ne 0
 
-                    $target = Get-HoverTarget $posX $posY
-                    if ($target -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $target
-                        if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                        if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                                Show-LeftBackButton $target
-                            } else {
-                                Hide-LeftBackButton
-                            }
-                        }
-                    }
+                    Update-GlobalHover $posX $posY | Out-Null
+                    $target = $script:currentHoverTarget
 
-                    # Option lines hover highlight inside left console
-                    $curHoverLine = -1
+                    # Option block hover highlight inside left console (supports multi-line blocks)
+                    $curHoverStart = -1
+                    $curHoverEnd = -1
                     $curHoverSub = 0
-                    if ($posY -ge 5) {
+                    if ($posY -ge 5 -and $posX -ge 2 -and $posX -le 40) {
                         $lIdx = $posY - 5
                         if ($lIdx -ge 0 -and $lIdx -lt $leftConsoleLines.Count) {
-                            $origL = $leftConsoleLines[$lIdx]
-                            $plainL = $script:AnsiRegex.Replace($origL, "")
-                            $rawL = $plainL.Trim()
                             if ($isYesNo -and $lIdx -eq $global:currentYesNoLineIdx) {
                                 $btnNoLen = if ($global:selectedLang -eq "Vietnamese") { 9 } else { 8 }
                                 if ($posX -ge 9 -and $posX -le 17) {
-                                    $curHoverLine = $lIdx
+                                    $curHoverStart = $lIdx
+                                    $curHoverEnd = $lIdx
                                     $curHoverSub = 1
                                 } elseif ($posX -ge 26 -and $posX -le (26 + $btnNoLen - 1)) {
-                                    $curHoverLine = $lIdx
+                                    $curHoverStart = $lIdx
+                                    $curHoverEnd = $lIdx
                                     $curHoverSub = 2
                                 }
-                            } elseif ($rawL -match "\[ESC\]" -and $posX -ge 2 -and $posX -le 40) {
-                                $curHoverLine = $lIdx
-                            } elseif ($validKeys -contains "RAM_STATUS" -and ($rawL -match "Khởi động|Startup|Windows Autostart|Tiến trình|Process|File Module|Trạng thái File|Module File|Tệp Module")) {
-                                $bMatches = $script:BadgeRegex.Matches($plainL)
-                                for ($bi = 0; $bi -lt $bMatches.Count; $bi++) {
-                                    $bm = $bMatches[$bi]
-                                    $bStart = 2 + $bm.Index
-                                    $bEnd = $bStart + $bm.Length - 1
-                                    if ($posX -ge $bStart -and $posX -le $bEnd) {
-                                        $curHoverLine = $lIdx
-                                        $curHoverSub = $bi + 1
-                                        break
-                                    }
-                                }
                             } else {
-                                if ($posX -ge 2 -and $posX -le 40) {
-                                    foreach ($k in $validKeys) {
-                                        if ($rawL -match "\[$k\]" -or $rawL -match "^#?\[?$k\]?") {
-                                            $curHoverLine = $lIdx
-                                            break
-                                        }
-                                    }
+                                $blk = Get-LeftActionBlockAtLine $lIdx $validKeys
+                                if ($blk) {
+                                    $curHoverStart = $blk.StartLine
+                                    $curHoverEnd = $blk.EndLine
                                 }
                             }
                         }
                     }
 
-                    if ($curHoverLine -ne $lastHoverLine -or $curHoverSub -ne $lastHoverSub) {
-                        if ($lastHoverLine -ge 0 -and $lastHoverLine -lt $leftConsoleLines.Count) {
-                            Set-CursorPos 2 (5 + $lastHoverLine)
-                            if ($isYesNo -and $lastHoverLine -eq $global:currentYesNoLineIdx) {
-                                $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
-                                $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
-                                Write-Host "       $cGreen$bYes$cReset        $cRed$bNo$cReset       " -NoNewline
-                            } else {
-                                $prevOrig = $leftConsoleLines[$lastHoverLine]
-                                $prevPlain = $script:AnsiRegex.Replace($prevOrig, "")
-                                $prevPad = " " * [math]::Max(0, 39 - $prevPlain.Length)
-                                Write-Host "$prevOrig$prevPad" -NoNewline
-                            }
-                        }
-                        if ($curHoverLine -ge 0 -and $curHoverLine -lt $leftConsoleLines.Count) {
-                            $curOrig = $leftConsoleLines[$curHoverLine]
-                            $curPlain = $script:AnsiRegex.Replace($curOrig, "")
-                            if ($isYesNo -and $curHoverLine -eq $global:currentYesNoLineIdx) {
-                                $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
-                                $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
-                                $yesPart = if ($curHoverSub -eq 1) { "$ESC[48;2;40;140;40m$ESC[38;2;255;255;255m$bYes$cReset" } else { "$cGreen$bYes$cReset" }
-                                $noPart  = if ($curHoverSub -eq 2) { "$ESC[48;2;200;40;40m$ESC[38;2;255;255;255m$bNo$cReset" } else { "$cRed$bNo$cReset" }
-                                Set-CursorPos 2 (5 + $global:currentYesNoLineIdx)
-                                Write-Host "       $yesPart        $noPart       " -NoNewline
-                            } elseif ($validKeys -contains "RAM_STATUS") {
-                                if ($curHoverSub -gt 0) {
-                                    $origBadges = $script:BadgeRegex.Matches($curOrig)
-                                    $tIdx = $curHoverSub - 1
-                                    if ($tIdx -lt $origBadges.Count) {
-                                        $tm = $origBadges[$tIdx]
-                                        $bHov = if ($tm.Value -eq "[ GUI ]") {
-                                            "$ESC[48;2;0;105;140m$ESC[38;2;255;255;255m$($tm.Value)$cReset"
-                                        } else {
-                                            "$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$($tm.Value)$cReset"
-                                        }
-                                        $lineOut = $curOrig.Substring(0, $tm.Index) + $bHov + $curOrig.Substring($tm.Index + $tm.Length)
-                                        $pad = " " * [math]::Max(0, 39 - $curPlain.Length)
-                                        Set-CursorPos 2 (5 + $curHoverLine)
-                                        Write-Host "$lineOut$pad" -NoNewline
+                    if ($curHoverStart -ne $lastHoverStart -or $curHoverEnd -ne $lastHoverEnd -or $curHoverSub -ne $lastHoverSub) {
+                        if ($lastHoverStart -ge 0 -and $lastHoverEnd -ge $lastHoverStart) {
+                            for ($r = $lastHoverStart; $r -le $lastHoverEnd; $r++) {
+                                if ($r -ge 0 -and $r -lt $leftConsoleLines.Count) {
+                                    Set-CursorPos 2 (5 + $r)
+                                    if ($isYesNo -and $r -eq $global:currentYesNoLineIdx) {
+                                        $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
+                                        $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
+                                        Write-Host "       $cGreen$bYes$cReset        $cRed$bNo$cReset       " -NoNewline
+                                    } else {
+                                        $prevOrig = $leftConsoleLines[$r]
+                                        $prevPlain = $script:AnsiRegex.Replace($prevOrig, "")
+                                        $prevPad = " " * [math]::Max(0, 39 - $prevPlain.Length)
+                                        Write-Host "$prevOrig$prevPad" -NoNewline
                                     }
                                 }
-                            } else {
-                                $paddedText = $curPlain.PadRight(39)
-                                Set-CursorPos 2 (5 + $curHoverLine)
-                                Write-Host "$ESC[48;2;45;48;54m$ESC[38;2;255;255;255m$paddedText$cReset" -NoNewline
                             }
                         }
-                        $lastHoverLine = $curHoverLine
+                        if ($curHoverStart -ge 0 -and $curHoverEnd -ge $curHoverStart) {
+                            for ($r = $curHoverStart; $r -le $curHoverEnd; $r++) {
+                                if ($r -ge 0 -and $r -lt $leftConsoleLines.Count) {
+                                    $curOrig = $leftConsoleLines[$r]
+                                    $curPlain = $script:AnsiRegex.Replace($curOrig, "")
+                                    if ($isYesNo -and $r -eq $global:currentYesNoLineIdx) {
+                                        $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
+                                        $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
+                                        $yesPart = if ($curHoverSub -eq 1) { "$ESC[48;2;40;140;40m$ESC[38;2;255;255;255m$bYes$cReset" } else { "$cGreen$bYes$cReset" }
+                                        $noPart  = if ($curHoverSub -eq 2) { "$ESC[48;2;200;40;40m$ESC[38;2;255;255;255m$bNo$cReset" } else { "$cRed$bNo$cReset" }
+                                        Set-CursorPos 2 (5 + $global:currentYesNoLineIdx)
+                                        Write-Host "       $yesPart        $noPart       " -NoNewline
+                                    } else {
+                                        $paddedText = $curPlain.PadRight(39)
+                                        Set-CursorPos 2 (5 + $r)
+                                        Write-Host "$ESC[48;2;45;48;54m$ESC[38;2;255;255;255m$paddedText$cReset" -NoNewline
+                                    }
+                                }
+                            }
+                        }
+                        $lastHoverStart = $curHoverStart
+                        $lastHoverEnd = $curHoverEnd
                         $lastHoverSub = $curHoverSub
-                        $script:lastMenuHoverLine = $lastHoverLine
+                        $script:lastMenuHoverLine = $lastHoverStart
+                        $script:lastMenuHoverEnd = $lastHoverEnd
                         $script:lastMenuHoverSub = $lastHoverSub
                     }
 
                     if ($isLeftDown -and -not $script:wasLeftDown) {
                         $script:wasLeftDown = $true
                         if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
+                            if ($target.StartsWith("BREADCRUMB_")) {
+                                $res = Handle-GlobalClick $posX $posY
+                                if ($res -eq "HANDLED") { continue }
+                            }
                             $script:lastActionEscPressed = $true
                             Lock-Input 300
-                            if ($target.StartsWith("BREADCRUMB_")) {
-                                Handle-GlobalClick $posX $posY | Out-Null
-                            }
                             return $null
                         }
 
-                        if ($posY -ge 5) {
+                        if ($posY -ge 5 -and $posX -ge 2 -and $posX -le 40) {
                             $lineIdx = $posY - 5
                             if ($lineIdx -ge 0 -and $lineIdx -lt $leftConsoleLines.Count) {
                                 if ($isYesNo -and $lineIdx -eq $global:currentYesNoLineIdx) {
                                     $btnNoLen = if ($global:selectedLang -eq "Vietnamese") { 9 } else { 8 }
                                     if ($posX -ge 9 -and $posX -le 17) {
+                                        $script:lastActionEscPressed = $false
                                         Lock-Input 300
                                         Hide-LeftBackButton
                                         return 'Y'
                                     }
                                     if ($posX -ge 26 -and $posX -le (26 + $btnNoLen - 1)) {
+                                        $script:lastActionEscPressed = $false
                                         Lock-Input 300
                                         Hide-LeftBackButton
                                         return 'N'
                                     }
                                 }
-                                $linePlain = $script:AnsiRegex.Replace($leftConsoleLines[$lineIdx], "")
-                                $rawLine = $linePlain.Trim()
-                                if ($rawLine -match "\[ESC\]" -and $posX -ge 2 -and $posX -le 40) {
-                                    $script:lastActionEscPressed = $true
+                                $blkClick = Get-LeftActionBlockAtLine $lineIdx $validKeys
+                                if ($blkClick) {
+                                    if ($blkClick.Key -eq "ESC") {
+                                        $script:lastActionEscPressed = $true
+                                        Lock-Input 300
+                                        return $null
+                                    }
+                                    $script:lastActionEscPressed = $false
                                     Lock-Input 300
-                                    return $null
-                                }
-                                if ($validKeys -contains "RAM_STATUS") {
-                                    $bMatches = $script:BadgeRegex.Matches($linePlain)
-                                    $clickedBadge = $null
-                                    for ($bi = 0; $bi -lt $bMatches.Count; $bi++) {
-                                        $bm = $bMatches[$bi]
-                                        $bStart = 2 + $bm.Index
-                                        $bEnd = $bStart + $bm.Length - 1
-                                        if ($posX -ge $bStart -and $posX -le $bEnd) {
-                                            $clickedBadge = $bm.Value
-                                            break
-                                        }
-                                    }
-                                    if ($clickedBadge) {
-                                        $script:lastMenuHoverLine = -1
-                                        $script:lastMenuHoverSub = 0
-                                        if ($clickedBadge -match "GUI") {
-                                            Lock-Input 300
-                                            return "GUI"
-                                        }
-                                        if ($rawLine -match "Tiến trình|Process") {
-                                            Lock-Input 300
-                                            if ($rawLine -match "ĐANG CHẠY|RUNNING") { return "4" } else { return "3" }
-                                        }
-                                        if ($rawLine -match "Khởi động|Startup|Windows Autostart") {
-                                            Lock-Input 300
-                                            return "5"
-                                        }
-                                        if ($rawLine -match "File Module|Trạng thái File|Module File|Tệp Module") {
-                                            Lock-Input 300
-                                            if ($rawLine -match "CHƯA TẠO|CHƯA CÓ|MISSING") { return "1" } else { return "2" }
-                                        }
-                                    }
-                                } else {
-                                    if ($posX -ge 2 -and $posX -le 40) {
-                                        foreach ($k in $validKeys) {
-                                            if ($rawLine -match "\[$k\]" -or $rawLine -match "^#?\[?$k\]?") {
-                                                Lock-Input 300
-                                                return $k
-                                            }
-                                        }
-                                    }
+                                    return $blkClick.Key
                                 }
                             }
                         }
 
                         if ($target -ne "STATUS_ADMIN") {
                             $res = Handle-GlobalClick $posX $posY
-                            if ($res -eq "BREADCRUMB_NAV") {
+                            if ($res -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav) {
+                                $script:lastActionEscPressed = $true
                                 Lock-Input 300
                                 return $null
                             }
@@ -3606,32 +3785,37 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
             }
         }
     } finally {
-        if (-not $isTimingOut -and $lastHoverLine -ge 0 -and $lastHoverLine -lt $leftConsoleLines.Count) {
-            Set-CursorPos 2 (5 + $lastHoverLine)
-            if ($isYesNo -and $lastHoverLine -eq $global:currentYesNoLineIdx) {
-                $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
-                $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
-                Write-Host "       $cGreen$bYes$cReset        $cRed$bNo$cReset       " -NoNewline
-            } else {
-                $orig = $leftConsoleLines[$lastHoverLine]
-                $plain = $script:AnsiRegex.Replace($orig, "")
-                $pad = " " * [math]::Max(0, 39 - $plain.Length)
-                Write-Host "$orig$pad" -NoNewline
+        $script:activeFooterHintRange = $null
+        if (-not $isTimingOut -and -not $script:pendingBreadcrumbNav -and $global:navTarget -ne "WINGET" -and $lastHoverStart -ge 0 -and $lastHoverEnd -ge $lastHoverStart) {
+            for ($r = $lastHoverStart; $r -le $lastHoverEnd; $r++) {
+                if ($r -ge 0 -and $r -lt $leftConsoleLines.Count) {
+                    Set-CursorPos 2 (5 + $r)
+                    if ($isYesNo -and $r -eq $global:currentYesNoLineIdx) {
+                        $bYes = if ($global:selectedLang -eq "Vietnamese") { "[  Có   ]" } else { "[  Yes  ]" }
+                        $bNo  = if ($global:selectedLang -eq "Vietnamese") { "[ Không ]" } else { "[  No  ]" }
+                        Write-Host "       $cGreen$bYes$cReset        $cRed$bNo$cReset       " -NoNewline
+                    } else {
+                        $orig = $leftConsoleLines[$r]
+                        $plain = $script:AnsiRegex.Replace($orig, "")
+                        $pad = " " * [math]::Max(0, 39 - $plain.Length)
+                        Write-Host "$orig$pad" -NoNewline
+                    }
+                }
             }
         }
     }
 }
 
 function Process-ConsoleEvents() {
-    if (-not (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type)) { return }
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
     [uint32]$eventsCount = 0
     [ConsoleMouse]::GetNumberOfConsoleInputEvents($hInput, [ref]$eventsCount) | Out-Null
     if ($eventsCount -le 0) { return }
 
-    $records = New-Object ConsoleMouse+INPUT_RECORD[] $eventsCount
+    [uint32]$toRead = [math]::Min([uint32]64, $eventsCount)
+    $records = New-Object ConsoleMouse+INPUT_RECORD[] $toRead
     [uint32]$read = 0
-    [ConsoleMouse]::ReadConsoleInput($hInput, $records, $eventsCount, [ref]$read) | Out-Null
+    [ConsoleMouse]::ReadConsoleInput($hInput, $records, $toRead, [ref]$read) | Out-Null
 
     for ($i = 0; $i -lt $read; $i++) {
         $rec = $records[$i]
@@ -3671,24 +3855,11 @@ function Process-ConsoleEvents() {
                 $script:wasLeftDown = $false
             }
 
-            # Mouse Hover Detection for Top Bar & Status Bar during task execution
-            $target = Get-HoverTarget $posX $posY
-            if ($target -ne $script:currentHoverTarget) {
-                $oldTarget = $script:currentHoverTarget
-                $script:currentHoverTarget = $target
-
-                if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                    Draw-TopMenuBar
-                }
-                if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target -eq "BREADCRUMB_MAIN" -or $oldTarget -eq "BREADCRUMB_MAIN") {
-                    Draw-StatusPane
-                }
-            }
+            Update-GlobalHover $posX $posY | Out-Null
         }
     }
 }
 
-# --- Permissions & Menu Dispatch Routing ---
 # --- [6.5] Menu Routing & Guards ---
 function Invoke-MenuBack() {
     if (Test-IsAnyTaskRunning) {
@@ -3764,12 +3935,19 @@ function Invoke-MenuItem($targetItem) {
                 Write-RightLog "ERROR" (T "Lỗi thực thi: $errMsg" "Execution error: $errMsg") $cRed
             }
         } finally {
-            $script:isTaskRunning = $false
+            $global:onLanguageChanged = $null
+            $script:adapterLoading = $false
+        $script:isTaskRunning = $false
+            $script:isBatchTaskRunning = $false
+            $script:batchTaskDepth = 0
+            $script:activeFooterHintRange = $null
             $script:stopRequested = $false
-            if ($script:skipFinallyRedraw) {
+            if ($script:pendingBreadcrumbNav -or $script:skipFinallyRedraw) {
                 $script:skipFinallyRedraw = $false
                 $leftConsoleLines.Clear()
                 $global:currentActionName = $null
+                $global:currentActionTitleVi = $null
+                $global:currentActionTitleEn = $null
                 $global:currentActionBorderColor = $null
             } elseif ($global:currentActionName -or $leftConsoleLines.Count -gt 0) {
                 $leftConsoleLines.Clear()
@@ -3807,7 +3985,7 @@ function Invoke-ElevateAdmin() {
             $script:appMutex = $null
         }
 
-        Start-Process cmd.exe -ArgumentList "/c `"`"$scriptPath`"`"" -Verb RunAs
+        Start-Process cmd.exe -ArgumentList "/d /s /c `"`"$scriptPath`"`"" -Verb RunAs
         [System.Environment]::Exit(0)
     } catch {
         Write-RightLog "ERROR" (T "Nâng quyền UAC bị hủy hoặc thất bại." "UAC elevation cancelled or failed.") $cRed
@@ -3822,17 +4000,16 @@ function Invoke-ElevateAdmin() {
 
 function Require-AdminOrPrompt($viewTitle = "", $viewTitleEn = "") {
     if ($isAdmin) { return $true }
-    $isVi = ($global:selectedLang -eq "Vietnamese")
     if (-not $viewTitle) {
         $viewTitle = "YÊU CẦU QUYỀN ADMINISTRATOR"
         $viewTitleEn = "ADMIN PRIVILEGE REQUIRED"
     }
     Start-ActionView $viewTitle $cRed $(if ($viewTitleEn) { $viewTitleEn } else { $viewTitle })
-    $msgReq = if ($isVi) { " [!!] Chức năng này yêu cầu quyền Administrator!" } else { " [!!] Admin privileges required!" }
-    $msgPrompt = if ($isVi) { "Nâng quyền Admin ngay?" } else { "Relaunch as Admin now?" }
-    $msgY = if ($isVi) { " [Y] Đồng ý nâng quyền Admin" } else { " [Y] Elevate Admin now" }
-    $msgN = if ($isVi) { " [N] Hủy bỏ" } else { " [N] Cancel" }
-    $promptStr = if ($isVi) { "Chọn thao tác" } else { "Select option" }
+    $msgReq = T " [!!] Chức năng này yêu cầu quyền Administrator!" " [!!] Admin privileges required!"
+    $msgPrompt = T "Nâng quyền Admin ngay?" "Relaunch as Admin now?"
+    $msgY = T " [Y] Đồng ý nâng quyền Admin" " [Y] Elevate Admin now"
+    $msgN = T " [N] Hủy bỏ" " [N] Cancel"
+    $promptStr = T "Chọn thao tác" "Select option"
 
     Write-LeftConsole $msgReq $cRed
     Write-LeftConsole $msgPrompt $cYellow
@@ -3841,6 +4018,7 @@ function Require-AdminOrPrompt($viewTitle = "", $viewTitleEn = "") {
     Write-LeftConsole $msgN $cWhite
     $ans = Wait-SingleKey $promptStr @('Y', 'N')
     Lock-Input 300
+    if ($script:pendingBreadcrumbNav) { return $false }
     if ($ans -eq "Y") {
         Invoke-ElevateAdmin
     }
@@ -3869,7 +4047,6 @@ function Require-ExpertOrBlock($titleVi, $titleEn = "") {
 # --- [1.0] Quick Cleanup ---
 function Invoke-QuickClean($autoMode = $false) {
     Write-DebugLog "&&" "[1.0] Invoking Quick Cleanup..."
-    $isVi = ($global:selectedLang -eq "Vietnamese")
     Start-ActionView "THỰC THI: DỌN DẸP NHANH" $cLightGreen "EXECUTION: QUICK CLEANUP"
 
     $oldProgressPref = $ProgressPreference
@@ -3884,80 +4061,98 @@ function Invoke-QuickClean($autoMode = $false) {
         @([System.IO.DriveInfo]::new($driveRoot))
     }
     [long]$freeBefore = 0
-    foreach ($d in $drivesToMeasure) { $freeBefore += $d.AvailableFreeSpace }
-
-    if (Test-Path $env:TEMP) {
-        $msgTempIn = if ($isVi) { "Đang dọn thư mục Temp..." } else { "Cleaning User Temp folder..." }
-        Write-RightLog "IN" (T "Đang dọn thư mục Temp người dùng (%TEMP%)..." "Cleaning User Temp (%TEMP%)...") $cYellow
-
-        Invoke-ScriptWithSpinner { Remove-Item "$env:TEMP\*" -Recurse -Force -EA SilentlyContinue } $msgTempIn $cYellow
-
-        $msgTempOk = T " [OK] Đã dọn thư mục Temp người dùng." " [OK] User Temp folder cleared."
-        Update-LeftConsoleLine $msgTempOk $cGreen
-        Write-RightLog "OUT" (T "Đã dọn sạch User Temp (%TEMP%)" "Cleared User Temp (%TEMP%)") $cGreen
+    foreach ($d in $drivesToMeasure) {
+        try { if ($d.IsReady) { $freeBefore += $d.AvailableFreeSpace } } catch {}
     }
 
-    $rec = "$env:APPDATA\Microsoft\Windows\Recent"
-    if (Test-Path $rec) {
-        $msgRecIn = if ($isVi) { "Đang dọn lối tắt gần đây..." } else { "Cleaning Recent shortcuts..." }
-        Write-RightLog "IN" (T "Đang dọn lối tắt truy cập gần đây..." "Cleaning Recent shortcuts...") $cYellow
+    Enter-BatchTask
+    try {
+        if (Test-Path -LiteralPath $env:TEMP) {
+            $msgTempIn = T "Đang dọn thư mục Temp..." "Cleaning User Temp folder..."
+            Write-RightLog "IN" (T "Đang dọn thư mục Temp người dùng (%TEMP%)..." "Cleaning User Temp (%TEMP%)...") $cYellow
 
-        Invoke-ScriptWithSpinner { Remove-Item "$env:APPDATA\Microsoft\Windows\Recent\*" -Recurse -Force -EA SilentlyContinue } $msgRecIn $cYellow
+            Invoke-ScriptWithSpinner { Remove-Item "$env:TEMP\*" -Recurse -Force -EA SilentlyContinue } $msgTempIn $cYellow
+            if ($script:lastTaskCancelled) { return $false }
 
-        $msgRecOk = T " [OK] Đã dọn lối tắt gần đây." " [OK] Recent shortcuts cleared."
-        Update-LeftConsoleLine $msgRecOk $cGreen
-        Write-RightLog "OUT" (T "Đã dọn sạch lối tắt gần đây" "Cleared shortcuts in Recent folder") $cGreen
-    }
-
-    if ($isAdmin) {
-        if (Test-Path "$env:SystemRoot\Temp") {
-            $msgSysTempIn = if ($isVi) { "Đang dọn System Temp..." } else { "Cleaning System Temp..." }
-            Write-RightLog "IN" (T "Đang dọn Temp hệ thống..." "Cleaning System Temp...") $cYellow
-
-            Invoke-ScriptWithSpinner { Remove-Item "$env:SystemRoot\Temp\*" -Recurse -Force -EA SilentlyContinue } $msgSysTempIn $cYellow
-
-            $msgSysTempOk = T " [OK] Đã dọn thư mục System Temp." " [OK] System Temp folder cleared."
-            Update-LeftConsoleLine $msgSysTempOk $cGreen
-            Write-RightLog "OUT" (T "Đã dọn sạch Temp hệ thống" "Cleared System Temp") $cGreen
+            $msgTempOk = T " [OK] Đã dọn thư mục Temp người dùng." " [OK] User Temp folder cleared."
+            Update-LeftConsoleLine $msgTempOk $cGreen
+            Write-RightLog "OUT" (T "Đã dọn sạch User Temp (%TEMP%)" "Cleared User Temp (%TEMP%)") $cGreen
         }
 
-        if (Test-Path "$env:SystemRoot\Prefetch") {
-            $msgPrefIn = if ($isVi) { "Đang dọn Prefetch..." } else { "Cleaning Prefetch folder..." }
-            Write-RightLog "IN" (T "Đang dọn thư mục Prefetch..." "Cleaning Prefetch folder...") $cYellow
+        $rec = "$env:APPDATA\Microsoft\Windows\Recent"
+        if (Test-Path -LiteralPath $rec) {
+            $msgRecIn = T "Đang dọn lối tắt gần đây..." "Cleaning Recent shortcuts..."
+            Write-RightLog "IN" (T "Đang dọn lối tắt truy cập gần đây..." "Cleaning Recent shortcuts...") $cYellow
 
-            Invoke-ScriptWithSpinner { Remove-Item "$env:SystemRoot\Prefetch\*" -Recurse -Force -EA SilentlyContinue } $msgPrefIn $cYellow
+            Invoke-ScriptWithSpinner { Remove-Item "$env:APPDATA\Microsoft\Windows\Recent\*" -Recurse -Force -EA SilentlyContinue } $msgRecIn $cYellow
+            if ($script:lastTaskCancelled) { return $false }
 
-            $msgPrefOk = T " [OK] Đã dọn thư mục Prefetch." " [OK] Prefetch folder cleared."
-            Update-LeftConsoleLine $msgPrefOk $cGreen
-            Write-RightLog "OUT" (T "Đã dọn sạch Prefetch" "Cleared Prefetch") $cGreen
+            $msgRecOk = T " [OK] Đã dọn lối tắt gần đây." " [OK] Recent shortcuts cleared."
+            Update-LeftConsoleLine $msgRecOk $cGreen
+            Write-RightLog "OUT" (T "Đã dọn sạch lối tắt gần đây" "Cleared shortcuts in Recent folder") $cGreen
         }
 
-        $msgDnsIn = if ($isVi) { "Đang xóa bộ đệm DNS..." } else { "Flushing DNS Cache..." }
-        Write-LeftConsoleProgress $msgDnsIn $cYellow
-        Run-And-LogCommand "ipconfig" "/flushdns" | Out-Null
-        $msgDnsOk = T " [OK] Đã xóa bộ đệm DNS." " [OK] DNS Cache flushed."
-        Update-LeftConsoleLine $msgDnsOk $cGreen
-    } else {
-        $msgSkip = T " [->] Bỏ qua Prefetch & System Temp." " [->] Skipped Prefetch & System Temp."
-        Write-LeftConsole $msgSkip $cYellow
-        Write-RightLog "WARN" (T "Đã bỏ qua Prefetch và Temp hệ thống (Cần quyền quản trị viên)" "Skipped Prefetch & System Temp (Admin rights required)") $cYellow
+        if ($isAdmin) {
+            if (Test-Path "$env:SystemRoot\Temp") {
+                $msgSysTempIn = T "Đang dọn System Temp..." "Cleaning System Temp..."
+                Write-RightLog "IN" (T "Đang dọn Temp hệ thống..." "Cleaning System Temp...") $cYellow
+
+                Invoke-ScriptWithSpinner { Remove-Item "$env:SystemRoot\Temp\*" -Recurse -Force -EA SilentlyContinue } $msgSysTempIn $cYellow
+                if ($script:lastTaskCancelled) { return $false }
+
+                $msgSysTempOk = T " [OK] Đã dọn thư mục System Temp." " [OK] System Temp folder cleared."
+                Update-LeftConsoleLine $msgSysTempOk $cGreen
+                Write-RightLog "OUT" (T "Đã dọn sạch Temp hệ thống" "Cleared System Temp") $cGreen
+            }
+
+            if (Test-Path "$env:SystemRoot\Prefetch") {
+                $msgPrefIn = T "Đang dọn Prefetch..." "Cleaning Prefetch folder..."
+                Write-RightLog "IN" (T "Đang dọn thư mục Prefetch..." "Cleaning Prefetch folder...") $cYellow
+
+                Invoke-ScriptWithSpinner { Remove-Item "$env:SystemRoot\Prefetch\*" -Recurse -Force -EA SilentlyContinue } $msgPrefIn $cYellow
+                if ($script:lastTaskCancelled) { return $false }
+
+                $msgPrefOk = T " [OK] Đã dọn thư mục Prefetch." " [OK] Prefetch folder cleared."
+                Update-LeftConsoleLine $msgPrefOk $cGreen
+                Write-RightLog "OUT" (T "Đã dọn sạch Prefetch" "Cleared Prefetch") $cGreen
+            }
+
+            $msgDnsIn = T "Đang xóa bộ đệm DNS..." "Flushing DNS Cache..."
+            Write-LeftConsoleProgress $msgDnsIn $cYellow
+            Run-And-LogCommand "ipconfig" "/flushdns" | Out-Null
+            if ($script:lastTaskCancelled) { return $false }
+            $msgDnsOk = T " [OK] Đã xóa bộ đệm DNS." " [OK] DNS Cache flushed."
+            Update-LeftConsoleLine $msgDnsOk $cGreen
+        } else {
+            $msgSkip = T " [->] Bỏ qua Prefetch & System Temp." " [->] Skipped Prefetch & System Temp."
+            Write-LeftConsole $msgSkip $cYellow
+            Write-RightLog "WARN" (T "Đã bỏ qua Prefetch và Temp hệ thống (Cần quyền quản trị viên)" "Skipped Prefetch & System Temp (Admin rights required)") $cYellow
+        }
+
+        $msgRecycleIn = T "Đang làm rỗng Thùng rác..." "Emptying Recycle Bin..."
+        Write-RightLog "IN" (T "Đang dọn sạch Thùng rác..." "Emptying Recycle Bin...") $cYellow
+
+        Invoke-ScriptWithSpinner { try { Clear-RecycleBin -Force -Confirm:$false -ErrorAction SilentlyContinue } catch {} } $msgRecycleIn $cYellow
+        if ($script:lastTaskCancelled) { return $false }
+
+        $msgRecycleOk = T " [OK] Đã làm rỗng Thùng rác." " [OK] Recycle Bin emptied."
+        Update-LeftConsoleLine $msgRecycleOk $cGreen
+        Write-RightLog "OUT" (T "Đã dọn sạch Thùng rác" "Emptied Recycle Bin") $cGreen
+    } finally {
+        $ProgressPreference = $oldProgressPref
+        Exit-BatchTask
+        if ($script:lastTaskCancelled) {
+            Set-Activity "!" (T "Đã dừng: Dọn dẹp nhanh" "Stopped: Quick Cleanup") $cYellow
+            if (-not $autoMode) { Wait-LeftReturn }
+        }
     }
-
-    $msgRecycleIn = if ($isVi) { "Đang làm rỗng Thùng rác..." } else { "Emptying Recycle Bin..." }
-    Write-RightLog "IN" (T "Đang dọn sạch Thùng rác..." "Emptying Recycle Bin...") $cYellow
-
-    Invoke-ScriptWithSpinner { try { Clear-RecycleBin -Force -Confirm:$false -ErrorAction SilentlyContinue } catch {} } $msgRecycleIn $cYellow
-
-    $msgRecycleOk = T " [OK] Đã làm rỗng Thùng rác." " [OK] Recycle Bin emptied."
-    Update-LeftConsoleLine $msgRecycleOk $cGreen
-    Write-RightLog "OUT" (T "Đã dọn sạch Thùng rác" "Emptied Recycle Bin") $cGreen
-
-    $ProgressPreference = $oldProgressPref
 
     [long]$freeAfter = 0
     foreach ($d in $drivesToMeasure) {
-        $dObj = [System.IO.DriveInfo]::new($d.Name)
-        $freeAfter += $dObj.AvailableFreeSpace
+        try {
+            $dObj = [System.IO.DriveInfo]::new($d.Name)
+            if ($dObj.IsReady) { $freeAfter += $dObj.AvailableFreeSpace }
+        } catch {}
     }
     [long]$totalFreedBytes = [math]::Max(0L, ($freeAfter - $freeBefore))
 
@@ -3967,12 +4162,7 @@ function Invoke-QuickClean($autoMode = $false) {
 
     Write-RightLog "OUT" (T "Dọn dẹp nhanh hoàn tất. Đã giải phóng: $formattedSize" "Quick Cleanup completed. Freed: $formattedSize") $cGreen
 
-    $actDone = if ($isVi) { "Hoàn thành: Dọn dẹp nhanh ($formattedSize)" } else { "Done: Quick Cleanup ($formattedSize)" }
-    if ($script:lastTaskCancelled) {
-        Set-Activity "!" (T "Đã dừng: Dọn dẹp nhanh" "Stopped: Quick Cleanup") $cYellow
-        if (-not $autoMode) { Wait-LeftReturn }
-        return $false
-    }
+    $actDone = T "Hoàn thành: Dọn dẹp nhanh ($formattedSize)" "Done: Quick Cleanup ($formattedSize)"
     Set-Activity "OK" $actDone $cGreen
     if (-not $autoMode) { Wait-LeftReturn }
     return $true
@@ -3986,12 +4176,22 @@ function Invoke-DeepClean($autoMode = $false) {
     Write-LeftConsole (T " [i] Quá trình DISM/SFC có thể mất 10-25 phút tùy tốc độ máy." " [i] DISM/SFC may take 10-25 minutes depending on system speed.") $cYellow
     Write-LeftConsole ""
 
-    if (-not (Invoke-StepCommand "Đang chạy DISM RestoreHealth..." "Running DISM RestoreHealth..." "Dism" "/Online /Cleanup-Image /RestoreHealth" " [OK] Đã chạy xong DISM RestoreHealth." " [OK] DISM RestoreHealth finished.")) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
-    if ($script:lastTaskCancelled) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
-    if (-not (Invoke-StepCommand "Đang chạy SFC scannow..." "Running SFC scannow..." "sfc" "/scannow" " [OK] Đã chạy xong SFC scannow." " [OK] SFC scannow finished.")) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
-    if ($script:lastTaskCancelled) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
-    if (-not (Invoke-StepCommand "Đang dọn dẹp ổ đĩa hệ thống..." "Running Disk Cleanup..." "cleanmgr" "/autoclean" " [OK] Đã dọn dẹp ổ đĩa xong." " [OK] Disk Cleanup finished.")) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
-    if ($script:lastTaskCancelled) { if (-not $autoMode) { Wait-LeftReturn }; return $false }
+    $dcOk = $true
+    Enter-BatchTask
+    try {
+        if (-not (Invoke-StepCommand "Đang chạy DISM RestoreHealth..." "Running DISM RestoreHealth..." "Dism" "/Online /Cleanup-Image /RestoreHealth" " [OK] Đã chạy xong DISM RestoreHealth." " [OK] DISM RestoreHealth finished.")) { $dcOk = $false }
+        if ($dcOk -and $script:lastTaskCancelled) { $dcOk = $false }
+        if ($dcOk -and -not (Invoke-StepCommand "Đang chạy SFC scannow..." "Running SFC scannow..." "sfc" "/scannow" " [OK] Đã chạy xong SFC scannow." " [OK] SFC scannow finished.")) { $dcOk = $false }
+        if ($dcOk -and $script:lastTaskCancelled) { $dcOk = $false }
+        if ($dcOk -and -not (Invoke-StepCommand "Đang dọn dẹp ổ đĩa hệ thống..." "Running Disk Cleanup..." "cleanmgr" "/autoclean" " [OK] Đã dọn dẹp ổ đĩa xong." " [OK] Disk Cleanup finished.")) { $dcOk = $false }
+        if ($dcOk -and $script:lastTaskCancelled) { $dcOk = $false }
+    } finally {
+        Exit-BatchTask
+    }
+    if (-not $dcOk) {
+        if (-not $autoMode) { Wait-LeftReturn }
+        return $false
+    }
 
     Write-LeftConsole (T " [>>] Dọn dẹp chuyên sâu hoàn tất!" " [>>] Deep Cleanup completed!") $cCyan
     Write-RightLog "SUMMARY" (T "Dọn dẹp sâu hoàn tất thành công!" "Deep Cleanup completed successfully!") $cGreen
@@ -4007,10 +4207,11 @@ function Invoke-DeepClean($autoMode = $false) {
 function Invoke-CheckDisk() {
     Write-DebugLog "&&" "[3.1] Invoking Check Disk Integrity on drive: $global:targetDrive"
     if (-not (Require-AdminOrPrompt "KIỂM TRA TÍNH TOÀN VẸN Ổ ĐĨA" "CHECK DISK INTEGRITY")) { return }
-    Start-ActionView "KIỂM TRA TÍNH TOÀN VẸN Ổ ĐĨA" $cCyan "CHECK DISK INTEGRITY"
+    Start-ActionView "KIỂM TRA TÍNH TOÀN VẸN Ổ ĐĨA" $cCyan "CHECK DISK INTEGRITY" -IdleMode
 
     Write-LeftConsole (T " [!] Lệnh chkdsk /scan sẽ quét kiểm tra ổ đĩa và có thể làm chậm I/O trong vài phút." " [!] chkdsk /scan checks filesystem integrity and may slow down I/O for a few minutes.") $cYellow
     $cf = Wait-SingleKey (T "Tiếp tục quét kiểm tra ổ đĩa?" "Proceed with disk integrity scan?") @('Y','N')
+    if ($script:pendingBreadcrumbNav) { return }
     if ($cf -ne 'Y') {
         Write-LeftConsole (T " [i] Đã hủy quét ổ đĩa." " [i] Disk check cancelled.") $cYellow
         Set-Activity "!" (T "Đã hủy: Kiểm tra ổ đĩa" "Cancelled: Check Disk") $cYellow
@@ -4026,9 +4227,14 @@ function Invoke-CheckDisk() {
     }
 
     $allOk = $true
-    foreach ($d in $drivesToScan) {
-        $ok = Invoke-StepCommand "Đang quét kiểm tra ổ $d..." "Scanning drive $d /scan..." "chkdsk" "$d /scan" " [OK] Đã quét kiểm tra ổ $d xong." " [OK] Check disk scan finished for $d."
-        if (-not $ok) { $allOk = $false; break }
+    Enter-BatchTask
+    try {
+        foreach ($d in $drivesToScan) {
+            $ok = Invoke-StepCommand "Đang quét kiểm tra ổ $d..." "Scanning drive $d /scan..." "chkdsk" "$d /scan" " [OK] Đã quét kiểm tra ổ $d xong." " [OK] Check disk scan finished for $d."
+            if (-not $ok) { $allOk = $false; break }
+        }
+    } finally {
+        Exit-BatchTask
     }
     if ($allOk) {
         Set-Activity "OK" (T "Hoàn thành: Kiểm tra ổ đĩa" "Done: Check Disk") $cGreen
@@ -4075,15 +4281,24 @@ function Restart-EdgeIfRunning() {
             "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk"
         )
         $edgeLnk = $null
-        foreach ($p in $paths) { if (Test-Path $p) { $edgeLnk = $p; break } }
+        foreach ($p in $paths) { if (Test-Path -LiteralPath $p) { $edgeLnk = $p; break } }
         if ($edgeLnk) {
-            $sh = New-Object -ComObject WScript.Shell
-            $s = $sh.CreateShortcut($edgeLnk)
-            Start-Process $s.TargetPath -ArgumentList ($s.Arguments + ' --restore-last-session')
+            $sh = $null; $s = $null
+            try {
+                $sh = New-Object -ComObject WScript.Shell
+                $s = $sh.CreateShortcut($edgeLnk)
+                if ($s.TargetPath -and (Test-Path -LiteralPath $s.TargetPath)) {
+                    Start-Process $s.TargetPath -ArgumentList ($s.Arguments + ' --restore-last-session')
+                }
+            } catch {}
+            finally {
+                if ($s) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($s) | Out-Null } catch {} }
+                if ($sh) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($sh) | Out-Null } catch {} }
+            }
         } else {
             $x86 = [System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
             $cands = @(($x86 + '\Microsoft\Edge\Application\msedge.exe'), ($env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe'))
-            foreach ($c in $cands) { if (Test-Path $c) { Start-Process $c -ArgumentList '--restore-last-session'; break } }
+            foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { Start-Process $c -ArgumentList '--restore-last-session'; break } }
         }
     }
 }
@@ -4091,145 +4306,129 @@ function Restart-EdgeIfRunning() {
 # --- [3.3] Edge Rounded Corners Fix ---
 function Invoke-EdgeFix() {
     Write-DebugLog "&&" "[3.3] Invoking Edge Rounded Corners Fix..."
+    Start-ActionView "SỬA LỖI BO VIỀN EDGE" $cCyan "EDGE ROUNDED CORNERS FIX" -IdleMode
+    $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+    $feedback = $null
 
     while ($true) {
-        Start-ActionView "SỬA LỖI BO VIỀN EDGE" $cCyan "EDGE ROUNDED CORNERS FIX"
-
-        $regP = "HKCU:\Software\Policies\Microsoft\Edge"
         $isApplied = $false
         try {
             $val = (Get-ItemProperty -Path $regP -Name "Windows11VisualEffectsEnabled" -ErrorAction SilentlyContinue).Windows11VisualEffectsEnabled
             if ($val -eq 0) { $isApplied = $true }
         } catch {}
 
-        $statText = if ($isApplied) {
-            T "Trạng thái: Đã tắt bo viền Edge" "Status: Rounded corners disabled"
-        } else {
-            T "Trạng thái: Mặc định" "Status: Default"
-        }
-
-        $opt1Text = T "Tắt bo viền Edge" "Disable rounded corners"
-        $opt2Text = T "Khôi phục mặc định Edge" "Restore default Edge"
-
         $tag1 = if ($isApplied) { " (#)" } else { "" }
         $tag2 = if (-not $isApplied) { " (#)" } else { "" }
-
-        Write-LeftConsole " [i] $statText" $cYellow
-        Write-LeftConsole ""
-        Write-LeftConsole " [1] $opt1Text$tag1" $(if ($isApplied) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [2] $opt2Text$tag2" $(if (-not $isApplied) { $cGreen } else { $cWhite })
+        $menuItems = @(
+            [PSCustomObject]@{
+                Vi    = " [i] Trạng thái: $(if ($isApplied) { 'Đã tắt bo viền Edge' } else { 'Mặc định' })"
+                En    = " [i] Status: $(if ($isApplied) { 'Rounded corners disabled' } else { 'Default' })"
+                Color = $cYellow
+            },
+            [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
+            [PSCustomObject]@{ Vi = " [1] Tắt bo viền Edge$tag1"; En = " [1] Disable rounded corners$tag1"; Color = $(if ($isApplied) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [2] Khôi phục mặc định Edge$tag2"; En = " [2] Restore default Edge$tag2"; Color = $(if (-not $isApplied) { $cGreen } else { $cWhite }) }
+        )
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
 
         $eOpt = Wait-SingleKey $null @('1', '2', 'Q', 'LANG_CHANGED')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($eOpt -eq 'LANG_CHANGED') { continue }
         if (-not $eOpt -or $eOpt -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
 
-        if ($eOpt -eq "1") {
-            if ($isApplied) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Đang ở chế độ này." " [i] Already in this mode.") $cYellow
-                Start-Sleep -Milliseconds 600
+        if ($eOpt -in @('1', '2')) {
+            $applyFix = ($eOpt -eq '1')
+            if (($applyFix -and $isApplied) -or (-not $applyFix -and -not $isApplied)) {
+                $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
-            Write-LeftConsoleProgress (T "Đang áp dụng sửa lỗi Edge..." "Applying Edge fix...") $cYellow
-            $psScript = "$env:TEMP\edge_fix.ps1"
-            $psCode = @'
-$sh = New-Object -ComObject WScript.Shell
-$dirs = @(
-    "$env:Public\Desktop",
-    "$env:USERPROFILE\Desktop",
-    [Environment]::GetFolderPath('Desktop'),
-    "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
-    "$env:AppData\Microsoft\Windows\Start Menu\Programs",
-    "$env:AppData\Microsoft\Internet Explorer\Quick Launch",
-    "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
-)
-foreach ($d in $dirs) {
-    if (Test-Path $d) {
-        Get-ChildItem -Path $d -Recurse -Force -Filter '*.lnk' -EA SilentlyContinue | ForEach-Object {
-            try {
-                $s = $sh.CreateShortcut($_.FullName)
-                if ($s.TargetPath -like '*msedge.exe*') {
-                    $a = $s.Arguments
-                    $a = $a -replace '--disable-features=msFeatureGroupNewLookAndFeelHoldout', ''
-                    if ($a -notmatch 'msForceNoRoundedCornerAndMargin') {
-                        $s.Arguments = ($a.Trim() + ' --enable-features=msForceNoRoundedCornerAndMargin').Trim()
-                        $s.Save()
+            $msgProg = if ($applyFix) { T "Đang áp dụng sửa lỗi Edge..." "Applying Edge fix..." } else { T "Đang gỡ bỏ sửa lỗi Edge..." "Restoring default Edge..." }
+            $edgeFixScript = {
+                param([bool]$applyFix)
+                $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+                $sh = $null
+                try {
+                    $sh = New-Object -ComObject WScript.Shell
+                    $dirs = @(
+                        "$env:Public\Desktop",
+                        "$env:USERPROFILE\Desktop",
+                        [Environment]::GetFolderPath('Desktop'),
+                        "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
+                        "$env:AppData\Microsoft\Windows\Start Menu\Programs",
+                        "$env:AppData\Microsoft\Internet Explorer\Quick Launch",
+                        "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+                    )
+                    foreach ($d in ($dirs | Select-Object -Unique)) {
+                        if ($d -and (Test-Path -LiteralPath $d)) {
+                            Get-ChildItem -LiteralPath $d -Recurse -Force -Filter '*.lnk' -EA SilentlyContinue | ForEach-Object {
+                                $s = $null
+                                try {
+                                    $s = $sh.CreateShortcut($_.FullName)
+                                    if ($s.TargetPath -like '*msedge.exe*') {
+                                        $a = $s.Arguments -replace '--disable-features=msFeatureGroupNewLookAndFeelHoldout', ''
+                                        if ($applyFix) {
+                                            if ($a -notmatch 'msForceNoRoundedCornerAndMargin') {
+                                                $s.Arguments = ($a.Trim() + ' --enable-features=msForceNoRoundedCornerAndMargin').Trim()
+                                                $s.Save()
+                                            }
+                                        } else {
+                                            $a = $a -replace '--enable-features=msForceNoRoundedCornerAndMargin', ''
+                                            $s.Arguments = $a.Trim()
+                                            $s.Save()
+                                        }
+                                    }
+                                } catch {}
+                                finally {
+                                    if ($s) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($s) | Out-Null } catch {} }
+                                }
+                            }
+                        }
                     }
+                    if ($applyFix) {
+                        New-Item -Path $regP -Force -EA SilentlyContinue | Out-Null
+                        Set-ItemProperty -Path $regP -Name 'Windows11VisualEffectsEnabled' -Value 0 -Type DWord -EA SilentlyContinue
+                        Set-ItemProperty -Path $regP -Name 'StartupBoostEnabled' -Value 0 -Type DWord -EA SilentlyContinue
+                        Set-ItemProperty -Path $regP -Name 'BackgroundModeEnabled' -Value 0 -Type DWord -EA SilentlyContinue
+                    } else {
+                        Remove-ItemProperty -Path $regP -Name 'Windows11VisualEffectsEnabled' -EA SilentlyContinue
+                        Remove-ItemProperty -Path $regP -Name 'StartupBoostEnabled' -EA SilentlyContinue
+                        Remove-ItemProperty -Path $regP -Name 'BackgroundModeEnabled' -EA SilentlyContinue
+                    }
+                    return $true
+                } finally {
+                    if ($sh) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($sh) | Out-Null } catch {} }
                 }
-            } catch {}
-        }
-    }
-}
-try { reg.exe export "HKCU\Software\Policies\Microsoft\Edge" "$env:TEMP\edge_policy_backup.reg" /y 2>$null | Out-Null } catch {}
-New-Item -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Force -EA SilentlyContinue | Out-Null
-Set-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'Windows11VisualEffectsEnabled' -Value 0 -Type DWord -EA SilentlyContinue
-Set-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'StartupBoostEnabled' -Value 0 -Type DWord -EA SilentlyContinue
-Set-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'BackgroundModeEnabled' -Value 0 -Type DWord -EA SilentlyContinue
-'@
-            Set-Content -Path $psScript -Value $psCode -Encoding UTF8
-            Run-And-LogCommand "powershell" "-NoProfile -ExecutionPolicy Bypass -File `"$psScript`"" | Out-Null
-            Remove-Item $psScript -Force -EA SilentlyContinue
-            Run-And-LogCommand "ie4uinit.exe" "-show" | Out-Null
+            }
 
-            # Restart Edge if running
-            Restart-EdgeIfRunning
-
-            Update-LeftConsoleLine (T " [OK] Đã tắt bo viền Edge." " [OK] Edge rounded fix applied.") $cGreen
-            Write-RightLog "OUT" (T "Đã áp dụng sửa lỗi bo viền Edge & cập nhật lối tắt" "Applied Edge rounded corners fix & patched shortcuts") $cGreen
-            Set-Activity "OK" (T "Đã tắt bo viền Edge" "Applied: Edge Fix") $cGreen
-            Start-Sleep -Milliseconds 800
-        } elseif ($eOpt -eq "2") {
-            if (-not $isApplied) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Đang ở chế độ này." " [i] Already in this mode.") $cYellow
-                Start-Sleep -Milliseconds 600
+            $edgeCancelled = $false
+            Enter-BatchTask
+            try {
+                Invoke-ActionWithSpinner $edgeFixScript $msgProg $cYellow 8 @($applyFix) | Out-Null
+                if ($script:lastTaskCancelled) {
+                    $edgeCancelled = $true
+                } else {
+                    Run-And-LogCommand "ie4uinit.exe" "-show" | Out-Null
+                    Restart-EdgeIfRunning
+                }
+            } finally {
+                Exit-BatchTask
+            }
+            if ($edgeCancelled) {
+                Set-Activity "!" (T "Đã dừng: Sửa lỗi Edge" "Stopped: Edge Fix") $cYellow
+                $feedback = [PSCustomObject]@{ Vi = " [-] Đã dừng: Sửa lỗi Edge."; En = " [-] Stopped: Edge Fix."; Color = $cYellow }
                 continue
             }
-            Write-LeftConsoleProgress (T "Đang gỡ bỏ sửa lỗi Edge..." "Restoring default Edge...") $cYellow
-            $psScript = "$env:TEMP\edge_unfix.ps1"
-            $psCode = @'
-$sh = New-Object -ComObject WScript.Shell
-$dirs = @(
-    "$env:Public\Desktop",
-    "$env:USERPROFILE\Desktop",
-    [Environment]::GetFolderPath('Desktop'),
-    "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
-    "$env:AppData\Microsoft\Windows\Start Menu\Programs",
-    "$env:AppData\Microsoft\Internet Explorer\Quick Launch",
-    "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
-)
-foreach ($d in $dirs) {
-    if (Test-Path $d) {
-        Get-ChildItem -Path $d -Recurse -Force -Filter '*.lnk' -EA SilentlyContinue | ForEach-Object {
-            try {
-                $s = $sh.CreateShortcut($_.FullName)
-                if ($s.TargetPath -like '*msedge.exe*') {
-                    $a = $s.Arguments
-                    $a = $a -replace '--enable-features=msForceNoRoundedCornerAndMargin', ''
-                    $a = $a -replace '--disable-features=msFeatureGroupNewLookAndFeelHoldout', ''
-                    $s.Arguments = $a.Trim()
-                    $s.Save()
-                }
-            } catch {}
-        }
-    }
-}
-Remove-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'Windows11VisualEffectsEnabled' -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'StartupBoostEnabled' -ErrorAction SilentlyContinue
-Remove-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'BackgroundModeEnabled' -ErrorAction SilentlyContinue
-'@
-            Set-Content -Path $psScript -Value $psCode -Encoding UTF8
-            Run-And-LogCommand "powershell" "-NoProfile -ExecutionPolicy Bypass -File `"$psScript`"" | Out-Null
-            Remove-Item $psScript -Force -EA SilentlyContinue
-            Run-And-LogCommand "ie4uinit.exe" "-show" | Out-Null
 
-            # Restart Edge if running
-            Restart-EdgeIfRunning
-
-            Update-LeftConsoleLine (T " [OK] Đã khôi phục mặc định Edge." " [OK] Edge fix removed.") $cGreen
-            Write-RightLog "OUT" (T "Đã khôi phục góc bo viền Edge mặc định" "Restored default Edge rounded corners") $cGreen
-            Set-Activity "OK" (T "Đã khôi phục viền Edge" "Restored default Edge") $cGreen
-            Start-Sleep -Milliseconds 800
+            if ($applyFix) {
+                Write-RightLog "OUT" (T "Đã áp dụng sửa lỗi bo viền Edge & cập nhật lối tắt" "Applied Edge rounded corners fix & patched shortcuts") $cGreen
+                Set-Activity "OK" (T "Đã tắt bo viền Edge" "Applied: Edge Fix") $cGreen
+                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã tắt bo viền Edge."; En = " [OK] Edge rounded fix applied."; Color = $cGreen }
+            } else {
+                Write-RightLog "OUT" (T "Đã khôi phục góc bo viền Edge mặc định" "Restored default Edge rounded corners") $cGreen
+                Set-Activity "OK" (T "Đã khôi phục viền Edge" "Restored default Edge") $cGreen
+                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã khôi phục mặc định Edge."; En = " [OK] Edge fix removed."; Color = $cGreen }
+            }
         }
     }
 }
@@ -4237,15 +4436,16 @@ Remove-ItemProperty -Path 'HKCU:\Software\Policies\Microsoft\Edge' -Name 'Backgr
 # --- [3.4] Optimize Power Plan ---
 function Invoke-PowerPlan() {
     Write-DebugLog "&&" "[3.4] Invoking Optimize Power Plan..."
-    if (-not $isAdmin) {
-        Start-ActionView "TỐI ƯU CẤU HÌNH NGUỒN" $cRed "OPTIMIZE POWER PLAN"
-        Write-LeftConsole (T "[-] Cần quyền Quản trị viên!" "[-] Administrator rights required!") $cRed
-        Wait-LeftReturn
-        return
-    }
+    if (-not (Require-AdminOrPrompt "TỐI ƯU CẤU HÌNH NGUỒN" "OPTIMIZE POWER PLAN")) { return }
+
+    $needInitView = $true
+    $feedback = $null
 
     while ($true) {
-        Start-ActionView "TỐI ƯU CẤU HÌNH NGUỒN" $cCyan "OPTIMIZE POWER PLAN"
+        if ($needInitView) {
+            Start-ActionView "TỐI ƯU CẤU HÌNH NGUỒN" $cCyan "OPTIMIZE POWER PLAN" -IdleMode
+            $needInitView = $false
+        }
 
         $rawList = powercfg /list
         $schemes = [System.Collections.Generic.List[PSCustomObject]]::new()
@@ -4259,9 +4459,12 @@ function Invoke-PowerPlan() {
         }
 
         $activePlan = $schemes | Where-Object { $_.IsActive } | Select-Object -First 1
-        $activeName = if ($activePlan) { $activePlan.Name } else { "Unknown" }
-        Write-LeftConsole (T " [i] Trạng thái: $activeName" " [i] Status: $activeName") $cYellow
-        Write-LeftConsole ""
+        $activeNameVi = if ($activePlan) { $activePlan.Name } else { "Không rõ" }
+        $activeNameEn = if ($activePlan) { $activePlan.Name } else { "Unknown" }
+
+        $menuItems = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $menuItems.Add([PSCustomObject]@{ Vi = " [i] Đang dùng: $activeNameVi"; En = " [i] Active: $activeNameEn"; Color = $cYellow })
+        $menuItems.Add([PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite })
 
         $validKeys = @()
         for ($idx = 0; $idx -lt [math]::Min(5, $schemes.Count); $idx++) {
@@ -4270,19 +4473,23 @@ function Invoke-PowerPlan() {
             $validKeys += $k
             $tag = if ($sch.IsActive) { " (#)" } else { "" }
             $col = if ($sch.IsActive) { $cGreen } else { $cWhite }
-            Write-LeftConsole " [$k] $($sch.Name)$tag" $col
+            $menuItems.Add([PSCustomObject]@{ Vi = " [$k] $($sch.Name)$tag"; En = " [$k] $($sch.Name)$tag"; Color = $col })
         }
         if ($schemes.Count -gt 5) {
-            Write-LeftConsole (T " [i] Đang hiển thị 5 cấu hình đầu tiên." " [i] Showing top 5 power schemes.") $cGray
+            $menuItems.Add([PSCustomObject]@{ Vi = " [i] Hiển thị 5 cấu hình đầu."; En = " [i] Showing top 5 power schemes."; Color = $cGray })
         }
 
-        Write-LeftConsole ""
-        Write-LeftConsole (T " [A] Thêm gói hiệu năng tối đa" " [A] Add Ultimate Performance") $cCyan
-        Write-LeftConsole (T " [R] Khôi phục cài đặt mặc định" " [R] Restore Default Schemes") $cPurp
-        Write-LeftConsole (T " [D] Xóa bớt cấu hình tùy chỉnh" " [D] Delete Inactive Scheme") $cRed
+        $menuItems.Add([PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite })
+        $menuItems.Add([PSCustomObject]@{ Vi = " [A] Thêm gói Hiệu năng tối đa"; En = " [A] Add Ultimate Performance"; Color = $cCyan })
+        $menuItems.Add([PSCustomObject]@{ Vi = " [R] Khôi phục cấu hình mặc định"; En = " [R] Restore Default Schemes"; Color = $cPurp })
+        $menuItems.Add([PSCustomObject]@{ Vi = " [D] Xóa cấu hình tùy chỉnh"; En = " [D] Delete Inactive Scheme"; Color = $cRed })
         $validKeys += @('A', 'R', 'D')
 
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
+
         $sel = Wait-SingleKey $null ($validKeys + @('Q', 'LANG_CHANGED'))
+        if ($script:pendingBreadcrumbNav) { return }
         if ($sel -eq 'LANG_CHANGED') { continue }
         if (-not $sel -or $sel -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
 
@@ -4291,59 +4498,63 @@ function Invoke-PowerPlan() {
             if ($selIdx -ge 0 -and $selIdx -lt $schemes.Count) {
                 $target = $schemes[$selIdx]
                 if ($target.IsActive) {
-                    Write-LeftConsole ""
-                    Write-LeftConsole (T " [i] Đang ở chế độ này." " [i] Already in this mode.") $cYellow
-                    Start-Sleep -Milliseconds 600
+                    $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                     continue
                 }
                 Write-RightLog "IN" (T "Đang kích hoạt cấu hình nguồn $($target.Name)..." "Activating Power Plan $($target.Name)...") $cYellow
                 Run-And-LogCommand "powercfg" "/setactive $($target.GUID)" | Out-Null
-                Write-LeftConsole (T " [OK] Đã kích hoạt: $($target.Name)" " [OK] Activated: $($target.Name)") $cGreen
                 Write-RightLog "OUT" (T "Đã kích hoạt cấu hình nguồn: $($target.Name)" "Activated Power Plan: $($target.Name)") $cWhite
                 Set-Activity "OK" (T "Đã kích hoạt: $($target.Name)" "Activated: $($target.Name)") $cGreen
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã bật: $($target.Name)"; En = " [OK] Activated: $($target.Name)"; Color = $cGreen }
             }
         } elseif ($sel -eq "A") {
             Write-RightLog "IN" (T "Đang thêm gói hiệu năng tối đa..." "Adding Ultimate Performance Power Plan...") $cYellow
             Run-And-LogCommand "powercfg" "-duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61" | Out-Null
-            Write-LeftConsole (T " [OK] Đã thêm cấu hình hiệu năng tối đa." " [OK] Ultimate Performance Plan added.") $cGreen
             Write-RightLog "OUT" (T "Đã thêm gói hiệu năng tối đa" "Added Ultimate Performance Power Plan") $cWhite
             Set-Activity "OK" (T "Đã thêm: Hiệu năng tối đa" "Applied: Ultimate Power Plan") $cGreen
-            Start-Sleep -Milliseconds 600
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã thêm Hiệu năng tối đa."; En = " [OK] Ultimate Plan added."; Color = $cGreen }
         } elseif ($sel -eq "R") {
             Write-RightLog "IN" (T "Đang khôi phục cài đặt nguồn mặc định..." "Restoring default Power Schemes...") $cYellow
             Run-And-LogCommand "powercfg" "/restoredefaultschemes" | Out-Null
-            Write-LeftConsole (T " [OK] Đã khôi phục cấu hình nguồn mặc định." " [OK] Default power schemes restored.") $cGreen
             Write-RightLog "OUT" (T "Đã khôi phục cài đặt nguồn mặc định" "Restored default Power Schemes") $cWhite
             Set-Activity "OK" (T "Đã khôi phục: Cấu hình mặc định" "Applied: Default Power Schemes") $cGreen
-            Start-Sleep -Milliseconds 600
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã khôi phục mặc định."; En = " [OK] Default schemes restored."; Color = $cGreen }
         } elseif ($sel -eq "D") {
-            Start-ActionView "XÓA CẤU HÌNH NGUỒN TÙY CHỈNH" $cRed "DELETE POWER PLAN"
-            $deletable = @($schemes | Where-Object { -not $_.IsActive })
-            if ($deletable.Count -eq 0) {
-                Write-LeftConsole (T " [!] Không có cấu hình nào có thể xóa." " [!] No inactive schemes to delete.") $cYellow
-                Start-Sleep -Milliseconds 1200
-                continue
-            }
-            Write-LeftConsole (T "Chọn cấu hình cần xóa:" "Select scheme to delete:") $cYellow
-            Write-LeftConsole ""
-            $delKeys = @()
-            for ($di = 0; $di -lt [math]::Min(5, $deletable.Count); $di++) {
-                $dk = [string]($di + 1)
-                $delKeys += $dk
-                Write-LeftConsole " [$dk] $($deletable[$di].Name)" $cWhite
-            }
-            $dSel = Wait-SingleKey $null $delKeys
-            if ($dSel -and $dSel -in $delKeys) {
-                $delTarget = $deletable[[int]$dSel - 1]
+            $needInitView = $true
+            while ($true) {
+                Start-ActionView "XÓA CẤU HÌNH NGUỒN TÙY CHỈNH" $cRed "DELETE POWER PLAN" -IdleMode
+                $deletable = @($schemes | Where-Object { -not $_.IsActive })
+                if ($deletable.Count -eq 0) {
+                    Write-LeftConsole (T " [!] Không có cấu hình nào có thể xóa." " [!] No inactive schemes to delete.") $cYellow
+                    Start-Sleep -Milliseconds 1200
+                    break
+                }
+                Write-LeftConsole (T "Chọn cấu hình cần xóa:" "Select scheme to delete:") $cYellow
                 Write-LeftConsole ""
-                $ans = Wait-SingleKey (T "Xác nhận xóa $($delTarget.Name)?" "Confirm delete $($delTarget.Name)?") @('Y','N')
-                if ($ans -eq 'Y') {
-                    Run-And-LogCommand "powercfg" "/delete $($delTarget.GUID)" | Out-Null
-                    Write-LeftConsole (T " [OK] Đã xóa: $($delTarget.Name)" " [OK] Deleted: $($delTarget.Name)") $cGreen
-                    Write-RightLog "OUT" (T "Đã xóa cấu hình nguồn: $($delTarget.Name)" "Deleted Power Plan: $($delTarget.Name)") $cWhite
-                    Set-Activity "OK" (T "Đã xóa: $($delTarget.Name)" "Deleted: $($delTarget.Name)") $cGreen
-                    Start-Sleep -Milliseconds 800
+                $delKeys = @()
+                for ($di = 0; $di -lt [math]::Min(5, $deletable.Count); $di++) {
+                    $dk = [string]($di + 1)
+                    $delKeys += $dk
+                    Write-LeftConsole " [$dk] $($deletable[$di].Name)" $cWhite
+                }
+                $dSel = Wait-SingleKey $null ($delKeys + @('Q', 'LANG_CHANGED'))
+                if ($script:pendingBreadcrumbNav) { return }
+                if ($dSel -eq 'LANG_CHANGED') { continue }
+                if (-not $dSel -or $dSel -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
+                if ($dSel -in $delKeys) {
+                    $delTarget = $deletable[[int]$dSel - 1]
+                    Write-LeftConsole ""
+                    $ans = Wait-SingleKey (T "Xác nhận xóa $($delTarget.Name)?" "Confirm delete $($delTarget.Name)?") @('Y','N')
+                    if ($script:pendingBreadcrumbNav) { return }
+                    if ($ans -eq 'Y') {
+                        Run-And-LogCommand "powercfg" "/delete $($delTarget.GUID)" | Out-Null
+                        Write-LeftConsole (T " [OK] Đã xóa: $($delTarget.Name)" " [OK] Deleted: $($delTarget.Name)") $cGreen
+                        Write-RightLog "OUT" (T "Đã xóa cấu hình nguồn: $($delTarget.Name)" "Deleted Power Plan: $($delTarget.Name)") $cWhite
+                        Set-Activity "OK" (T "Đã xóa: $($delTarget.Name)" "Deleted: $($delTarget.Name)") $cGreen
+                        $feedback = [PSCustomObject]@{ Vi = " [OK] Đã xóa: $($delTarget.Name)"; En = " [OK] Deleted: $($delTarget.Name)"; Color = $cGreen }
+                        Start-Sleep -Milliseconds 600
+                    }
+                    break
                 }
             }
         }
@@ -4353,20 +4564,39 @@ function Invoke-PowerPlan() {
 # --- [3.5] Rebuild System Caches ---
 function Invoke-RebuildCaches() {
     Write-DebugLog "&&" "[3.5] Invoking Rebuild System Caches..."
-    $isVi = ($global:selectedLang -eq "Vietnamese")
-    Start-ActionView "DỌN BỘ ĐỆM BIỂU TƯỢNG" $cCyan "REBUILD SYSTEM CACHES"
+    Start-ActionView "DỌN BỘ ĐỆM BIỂU TƯỢNG" $cCyan "REBUILD SYSTEM CACHES" -IdleMode
     $ans = Wait-SingleKey (T "Khởi động lại Explorer để dọn bộ đệm biểu tượng?" "Restart Explorer to rebuild Icon Cache?") @('Y','N')
-    if ($ans -ne "Y") { return }
-    $msgRebuild = if ($isVi) { "Đang dọn bộ đệm biểu tượng & Explorer..." } else { "Rebuilding Cache & Explorer..." }
+    if ($script:pendingBreadcrumbNav -or $ans -ne "Y") { return }
+    $msgRebuild = T "Đang dọn bộ đệm biểu tượng & Explorer..." "Rebuilding Cache & Explorer..."
     Write-LeftConsoleProgress $msgRebuild $cYellow
-    Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
-    Start-Sleep -Seconds 1
-    Remove-Item "$env:localappdata\IconCache.db" -Force -EA SilentlyContinue
-    Remove-Item "$env:localappdata\Microsoft\Windows\Explorer\thumbcache_*.db" -Force -EA SilentlyContinue
-    Start-Process explorer.exe
-    if ($isAdmin) {
-        Run-And-LogCommand "net" "stop WSearch" | Out-Null
-        Run-And-LogCommand "net" "start WSearch" | Out-Null
+    $rebuildOk = $true
+    Enter-BatchTask
+    try {
+        Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
+        if ($script:lastTaskCancelled) {
+            $rebuildOk = $false
+        } else {
+            Invoke-ScriptWithSpinner {
+                Start-Sleep -Seconds 1
+                Remove-Item -LiteralPath "$env:localappdata\IconCache.db" -Force -EA SilentlyContinue
+                Remove-Item "$env:localappdata\Microsoft\Windows\Explorer\thumbcache_*.db" -Force -EA SilentlyContinue
+                Start-Process explorer.exe
+            } $msgRebuild $cYellow | Out-Null
+            if ($script:lastTaskCancelled) {
+                Start-Process explorer.exe
+                $rebuildOk = $false
+            } elseif ($isAdmin) {
+                Invoke-ServiceControl "WSearch" "stop" | Out-Null
+                Invoke-ServiceControl "WSearch" "start" | Out-Null
+            }
+        }
+    } finally {
+        Exit-BatchTask
+    }
+    if (-not $rebuildOk) {
+        Set-Activity "!" (T "Đã dừng: Dọn bộ nhớ đệm" "Stopped: Rebuild Caches") $cYellow
+        Wait-LeftReturn
+        return
     }
     Update-LeftConsoleLine (T " [OK] Đã dọn bộ đệm biểu tượng & hệ thống xong." " [OK] Rebuild cache finished.") $cGreen
     Write-RightLog "DECLARED" (T "Đã làm mới bộ đệm biểu tượng & khởi động lại Explorer" "Cleared IconCache & Restarted Explorer") $cGreen
@@ -4377,50 +4607,55 @@ function Invoke-RebuildCaches() {
 # --- [3.6] Visual Effects Options ---
 function Invoke-VisualEffects() {
     Write-DebugLog "&&" "[3.6] Invoking Visual Effects Options..."
+    Start-ActionView "HIỆU ỨNG HÌNH ẢNH" $cCyan "VISUAL EFFECTS" -IdleMode
+    $feedback = $null
 
     while ($true) {
-        Start-ActionView "HIỆU ỨNG HÌNH ẢNH" $cCyan "VISUAL EFFECTS"
-
         $curSetting = -1
         try {
             $curSetting = (Get-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects" -Name "VisualFxSetting" -ErrorAction SilentlyContinue).VisualFxSetting
         } catch {}
 
-        $curName = if ($curSetting -eq 2) {
-            T "Hiệu năng tối đa" "Best Performance"
-        } elseif ($curSetting -eq 3) {
-            T "Tối ưu không vỡ phông chữ" "Smooth Fonts"
-        } elseif ($curSetting -eq 0) {
-            T "Mặc định Windows" "Windows Default"
-        } elseif ($curSetting -eq 1) {
-            T "Giao diện đẹp nhất" "Best Appearance"
-        } else {
-            T "Chưa thiết lập" "Not Configured"
+        $curVi = switch ($curSetting) {
+            2 { "Hiệu năng tối đa" }
+            3 { "Làm mượt phông chữ" }
+            0 { "Mặc định Windows" }
+            1 { "Giao diện đẹp nhất" }
+            default { "Chưa thiết lập" }
         }
-
-        Write-LeftConsole (T " [i] Trạng thái: $curName" " [i] Status: $curName") $cCyan
-        Write-LeftConsole ""
+        $curEn = switch ($curSetting) {
+            2 { "Best Performance" }
+            3 { "Smooth Fonts" }
+            0 { "Windows Default" }
+            1 { "Best Appearance" }
+            default { "Not Configured" }
+        }
 
         $tag1 = if ($curSetting -eq 2) { " (#)" } else { "" }
         $tag2 = if ($curSetting -eq 3) { " (#)" } else { "" }
         $tag3 = if ($curSetting -eq 0) { " (#)" } else { "" }
         $tag4 = if ($curSetting -eq 1) { " (#)" } else { "" }
 
-        Write-LeftConsole " [1] $(T 'Hiệu năng tối đa' 'Best Performance')$tag1" $(if ($curSetting -eq 2) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [2] $(T 'Tối ưu không vỡ phông chữ' 'Smooth Fonts')$tag2" $(if ($curSetting -eq 3) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [3] $(T 'Mặc định Windows' 'Windows Default')$tag3" $(if ($curSetting -eq 0) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [4] $(T 'Giao diện đẹp nhất' 'Best Appearance')$tag4" $(if ($curSetting -eq 1) { $cGreen } else { $cWhite })
+        $menuItems = @(
+            [PSCustomObject]@{ Vi = " [i] Trạng thái: $curVi"; En = " [i] Status: $curEn"; Color = $cCyan },
+            [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
+            [PSCustomObject]@{ Vi = " [1] Hiệu năng tối đa$tag1"; En = " [1] Best Performance$tag1"; Color = $(if ($curSetting -eq 2) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [2] Làm mượt phông chữ$tag2"; En = " [2] Smooth Fonts$tag2"; Color = $(if ($curSetting -eq 3) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [3] Mặc định Windows$tag3"; En = " [3] Windows Default$tag3"; Color = $(if ($curSetting -eq 0) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [4] Giao diện đẹp nhất$tag4"; En = " [4] Best Appearance$tag4"; Color = $(if ($curSetting -eq 1) { $cGreen } else { $cWhite }) }
+        )
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
 
-        $v = Wait-SingleKey (T "Chọn tùy chọn [1-4]" "Select option [1-4]") @("1","2","3","4","Q","LANG_CHANGED")
+        $v = Wait-SingleKey $null @("1","2","3","4","Q","LANG_CHANGED")
+        if ($script:pendingBreadcrumbNav) { return }
         if ($v -eq 'LANG_CHANGED') { continue }
         if (-not $v -or $v -in @("Q", "ESC") -or $script:lastActionEscPressed) { break }
 
         if ($v -in @("1","2","3","4")) {
             $setting = if ($v -eq "1") { 2 } elseif ($v -eq "2") { 3 } elseif ($v -eq "3") { 0 } else { 1 }
             if ($curSetting -eq $setting) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Đang ở chế độ này." " [i] Already in this mode.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
 
@@ -4445,10 +4680,9 @@ function Invoke-VisualEffects() {
                     Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name "ListviewShadow" -Value 1 -Type DWord -Force -EA SilentlyContinue
                 }
             } catch {}
-            Update-LeftConsoleLine (T " [OK] Đã cập nhật hiệu ứng hình ảnh." " [OK] Visual effects updated.") $cGreen
             Write-RightLog "OUT" (T "Đã cập nhật giá trị registry VisualFxSetting thành $setting" "Updated VisualFxSetting registry value to $setting") $cWhite
             Set-Activity "OK" (T "Đã áp dụng: Hiệu ứng hình ảnh" "Applied: Visual Effects") $cGreen
-            Start-Sleep -Milliseconds 700
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã cập nhật hiệu ứng hình ảnh."; En = " [OK] Visual effects updated."; Color = $cGreen }
         }
     }
 }
@@ -4457,68 +4691,93 @@ function Invoke-VisualEffects() {
 function Invoke-ToggleContextMenu() {
     Write-DebugLog "&&" "[3.7] Invoking Toggle Windows 11 Classic Context Menu..."
     $regP = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+    Start-ActionView "MENU CHUỘT PHẢI WINDOWS 11" $cCyan "WINDOWS 11 CONTEXT MENU" -IdleMode
+    $feedback = $null
 
     while ($true) {
-        Start-ActionView "MENU CHUỘT PHẢI WINDOWS 11" $cCyan "WINDOWS 11 CONTEXT MENU"
-
         $isClassic = Test-Path $regP
-        $statText = if ($isClassic) {
-            T "Menu cổ điển Windows 10" "Windows 10 Classic Menu"
-        } else {
-            T "Mặc định Windows 11" "Windows 11 Default Menu"
-        }
-
-        Write-LeftConsole " $(T 'Trạng thái' 'Status   '): $statText" $(if ($isClassic) { $cCyan } else { $cGreen })
-        Write-LeftConsole ""
-
         $tag1 = if ($isClassic) { " (#)" } else { "" }
         $tag2 = if (-not $isClassic) { " (#)" } else { "" }
 
-        Write-LeftConsole " [1] $(T 'Bật Menu cổ điển Windows 10' 'Enable Windows 10 Classic Menu')$tag1" $(if ($isClassic) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [2] $(T 'Khôi phục Menu mặc định Windows 11' 'Restore Windows 11 Default Menu')$tag2" $(if (-not $isClassic) { $cGreen } else { $cWhite })
+        $menuItems = @(
+            [PSCustomObject]@{
+                Vi    = " Trạng thái: $(if ($isClassic) { 'Menu cổ điển Win 10' } else { 'Menu mặc định Win 11' })"
+                En    = " Status    : $(if ($isClassic) { 'Win 10 Classic Menu' } else { 'Win 11 Default Menu' })"
+                Color = $(if ($isClassic) { $cCyan } else { $cGreen })
+            },
+            [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
+            [PSCustomObject]@{ Vi = " [1] Menu cổ điển Windows 10$tag1"; En = " [1] Win 10 Classic Menu$tag1"; Color = $(if ($isClassic) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [2] Menu mặc định Win 11$tag2"; En = " [2] Win 11 Default Menu$tag2"; Color = $(if (-not $isClassic) { $cGreen } else { $cWhite }) }
+        )
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
 
-        $choice = Wait-SingleKey (T "Chọn tùy chọn [1-2]" "Select option [1-2]") @('1', '2', 'Q', 'LANG_CHANGED')
+        $choice = Wait-SingleKey $null @('1', '2', 'Q', 'LANG_CHANGED')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($choice -eq 'LANG_CHANGED') { continue }
         if (-not $choice -or $choice -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
 
         if ($choice -eq '1') {
             if ($isClassic) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Đang sử dụng Menu cổ điển Windows 10." " [i] Already using Windows 10 Classic Menu.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
             Write-RightLog "IN" (T "Đang bật Menu chuột phải cổ điển Windows 10..." "Enabling Windows 10 Classic Context Menu...") $cYellow
             New-Item -Path "$regP\InprocServer32" -Force | Out-Null
-            Write-LeftConsole (T " [OK] Đã bật Menu cổ điển Windows 10." " [OK] Enabled Windows 10 Classic Menu.") $cGreen
             Write-RightLog "OUT" (T "Đã bật Menu chuột phải cổ điển Windows 10" "Enabled Windows 10 Classic Context Menu") $cWhite
             Set-Activity "OK" (T "Menu cổ điển Windows 10" "Win 10 Classic Menu") $cGreen
+            $menuItems[0] = [PSCustomObject]@{ Vi = " Trạng thái: Menu cổ điển Win 10"; En = " Status    : Win 10 Classic Menu"; Color = $cCyan }
+            $menuItems[2] = [PSCustomObject]@{ Vi = " [1] Menu cổ điển Windows 10 (#)"; En = " [1] Win 10 Classic Menu (#)"; Color = $cGreen }
+            $menuItems[3] = [PSCustomObject]@{ Vi = " [2] Menu mặc định Win 11"; En = " [2] Win 11 Default Menu"; Color = $cWhite }
+            Sync-LeftActionMenu $menuItems ([PSCustomObject]@{ Vi = " [OK] Đã bật Menu cổ điển Win 10."; En = " [OK] Enabled Win 10 Classic Menu."; Color = $cGreen })
         } elseif ($choice -eq '2') {
             if (-not $isClassic) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Đang sử dụng Menu mặc định Windows 11." " [i] Already using Windows 11 Default Menu.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
             Write-RightLog "IN" (T "Đang khôi phục Menu chuột phải mặc định Windows 11..." "Restoring Windows 11 Context Menu...") $cYellow
             Remove-Item $regP -Recurse -Force -EA SilentlyContinue
-            Write-LeftConsole (T " [OK] Đã khôi phục Menu mặc định Windows 11." " [OK] Restored Windows 11 Default Menu.") $cGreen
             Write-RightLog "OUT" (T "Đã khôi phục Menu chuột phải mặc định Windows 11" "Restored Windows 11 Default Context Menu") $cWhite
             Set-Activity "OK" (T "Menu mặc định Windows 11" "Win 11 Default Menu") $cGreen
+            $menuItems[0] = [PSCustomObject]@{ Vi = " Trạng thái: Menu mặc định Win 11"; En = " Status    : Win 11 Default Menu"; Color = $cGreen }
+            $menuItems[2] = [PSCustomObject]@{ Vi = " [1] Menu cổ điển Windows 10"; En = " [1] Win 10 Classic Menu"; Color = $cWhite }
+            $menuItems[3] = [PSCustomObject]@{ Vi = " [2] Menu mặc định Win 11 (#)"; En = " [2] Win 11 Default Menu (#)"; Color = $cGreen }
+            Sync-LeftActionMenu $menuItems ([PSCustomObject]@{ Vi = " [OK] Đã bật Menu mặc định Win 11."; En = " [OK] Restored Win 11 Default Menu."; Color = $cGreen })
         }
 
         Write-LeftConsole ""
         $ansRestart = Wait-SingleKey (T "Khởi động lại Explorer ngay?" "Restart Explorer now?") @('Y','N')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($ansRestart -eq "Y") {
-            Write-LeftConsole (T " [>>] Đang khởi động lại Explorer..." " [>>] Restarting Explorer...") $cYellow
-            Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
-            Start-Sleep -Seconds 1
-            Start-Process explorer.exe
-            Write-LeftConsole (T " [OK] Đã khởi động lại Explorer!" " [OK] Explorer restarted!") $cGreen
-            Start-Sleep -Milliseconds 800
+            $msgRestartExp = T "Đang khởi động lại Explorer..." "Restarting Explorer..."
+            Write-LeftConsoleProgress $msgRestartExp $cYellow
+            $restartCancelled = $false
+            Enter-BatchTask
+            try {
+                Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
+                if ($script:lastTaskCancelled) {
+                    $restartCancelled = $true
+                } else {
+                    Invoke-ScriptWithSpinner {
+                        Start-Sleep -Seconds 1
+                        Start-Process explorer.exe
+                    } $msgRestartExp $cYellow | Out-Null
+                    if ($script:lastTaskCancelled) {
+                        Start-Process explorer.exe
+                        $restartCancelled = $true
+                    }
+                }
+            } finally {
+                Exit-BatchTask
+            }
+            if ($restartCancelled) {
+                Set-Activity "!" (T "Đã dừng: Khởi động lại Explorer" "Stopped: Restart Explorer") $cYellow
+                $feedback = [PSCustomObject]@{ Vi = " [-] Đã dừng khởi động lại Explorer."; En = " [-] Stopped Explorer restart."; Color = $cYellow }
+            } else {
+                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã khởi động lại Explorer!"; En = " [OK] Explorer restarted!"; Color = $cGreen }
+            }
         } else {
-            Write-LeftConsole (T " [i] Bỏ qua khởi động lại Explorer." " [i] Skipped Explorer restart.") $cYellow
-            Start-Sleep -Milliseconds 600
+            $feedback = [PSCustomObject]@{ Vi = " [i] Bỏ qua khởi động lại Explorer."; En = " [i] Skipped Explorer restart."; Color = $cYellow }
         }
     }
 }
@@ -4528,27 +4787,32 @@ function Invoke-WipeFreeSpace() {
     Write-DebugLog "&&" "[3.8] Invoking Wipe Free Space on drive: $global:targetDrive"
     if (-not (Require-ExpertOrBlock "GHI ĐÈ DUNG LƯỢNG TRỐNG" "WIPE FREE SPACE")) { return }
     if (-not (Require-AdminOrPrompt "GHI ĐÈ DUNG LƯỢNG TRỐNG" "WIPE FREE SPACE")) { return }
-    Start-ActionView "GHI ĐÈ DUNG LƯỢNG TRỐNG" $cRed "WIPE FREE SPACE"
+    Start-ActionView "GHI ĐÈ DUNG LƯỢNG TRỐNG" $cRed "WIPE FREE SPACE" -IdleMode
     Write-LeftConsole (T " [!] CẢNH BÁO: Thao tác ghi đè vĩnh viễn dữ liệu trống!" " [!] WARNING: Permanent wipe of free drive space!") $cRed
     Write-LeftConsole (T " [i] KHUYÊN DÙNG: Chỉ dùng cho ổ cứng HDD truyền thống." " [i] NOTICE: Recommended for traditional HDDs only.") $cYellow
     Write-LeftConsole (T "     KHÔNG nên dùng cho SSD/NVMe (làm hao mòn chip nhớ flash)." "     Do NOT use on SSD/NVMe (causes unnecessary flash wear).") $cYellow
     $conf = Get-LeftInput (T "Gõ 'WIPE' để xác nhận" "Type 'WIPE' to confirm")
-    if ($conf -ne "WIPE") { return }
+    if ($script:pendingBreadcrumbNav -or $conf -ne "WIPE") { return }
     $drivesToWipe = if ($global:targetDrive -eq "ALL") {
         @([System.IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object { $_.Name.TrimEnd('\') })
     } else {
         @($global:targetDrive)
     }
     $wipeCancelled = $false
-    foreach ($d in $drivesToWipe) {
-        Write-LeftConsoleProgress (T "Đang ghi đè dung lượng trống ổ $d\..." "Wiping Free Space $d\...") $cYellow
-        $wipeResult = Run-And-LogCommand "cipher" "/w:$d\"
-        if ($wipeResult -eq -1 -or $script:stopRequested) {
-            $wipeCancelled = $true
-            Write-LeftConsole (T " [-] Đã hủy ghi đè ổ $d." " [-] Wipe cancelled for $d.") $cYellow
-            break
+    Enter-BatchTask
+    try {
+        foreach ($d in $drivesToWipe) {
+            Write-LeftConsoleProgress (T "Đang ghi đè dung lượng trống ổ $d\..." "Wiping Free Space $d\...") $cYellow
+            $wipeResult = Run-And-LogCommand "cipher" "/w:$d\"
+            if ($wipeResult -eq -1 -or $script:stopRequested) {
+                $wipeCancelled = $true
+                Write-LeftConsole (T " [-] Đã hủy ghi đè ổ $d." " [-] Wipe cancelled for $d.") $cYellow
+                break
+            }
+            Update-LeftConsoleLine (T " [OK] Đã ghi đè dung lượng trống ổ $d." " [OK] Disk wipe complete for $d.") $cGreen
         }
-        Update-LeftConsoleLine (T " [OK] Đã ghi đè dung lượng trống ổ $d." " [OK] Disk wipe complete for $d.") $cGreen
+    } finally {
+        Exit-BatchTask
     }
     if ($wipeCancelled) {
         Set-Activity "!" (T "Đã dừng: Ghi đè dung lượng trống" "Stopped: Wipe Free Space") $cYellow
@@ -4606,23 +4870,14 @@ function Invoke-SystemLicenseCenter() {
     # --- Launch Async Tasks ---
     # Task 1: Windows License async
     $winScript = @'
-$res = [PSCustomObject]@{ Status = "Chưa kích hoạt"; Channel = "Unknown"; Expiry = ""; Key5 = ""; IsLicensed = $false }
+$res = [PSCustomObject]@{ IsLicensed = $false }
 try {
     $dli = cscript //nologo "$env:windir\System32\slmgr.vbs" /dli 2>$null
     foreach ($l in $dli) {
         if ($l -match '(?i)(?:License Status|Trạng thái [Gg]iấy phép):\s*(.+)') {
-            $s = $matches[1].Trim()
-            $res.Status = $s
-            if ($s -match '(?i)Licensed|Đã có giấy phép|Đã kích hoạt') { $res.IsLicensed = $true }
+            if ($matches[1].Trim() -match '(?i)Licensed|Đã có giấy phép|Đã kích hoạt') { $res.IsLicensed = $true }
         }
-        if ($l -match '(?i)(?:Description|Mô tả|Mo ta):\s*(.+)') { $res.Channel = $matches[1].Trim() }
-        if ($l -match '(?i)(?:Partial Product Key|Khóa [Ss]ản phẩm [Mm]ột phần):\s*(.+)') { $res.Key5 = $matches[1].Trim() }
     }
-    $xpr = cscript //nologo "$env:windir\System32\slmgr.vbs" /xpr 2>$null
-    $xLine = ($xpr -join ' ').Trim()
-    if ($xLine -match '(?i)permanently|vĩnh viễn') { $res.Expiry = "Vĩnh viễn" }
-    elseif ($xLine -match '(\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2})') { $res.Expiry = $matches[1] }
-    elseif ($xLine) { $res.Expiry = $xLine }
 } catch {}
 return $res
 '@
@@ -4668,7 +4923,7 @@ $ramAvail = if ($os -and $os.FreePhysicalMemory) { [math]::Round($os.FreePhysica
 
 $biosVendor = if ($bios -and $bios.Manufacturer) { $bios.Manufacturer } elseif ($regBios -and $regBios.BIOSVendor) { $regBios.BIOSVendor } else { "" }
 $biosVerNum = if ($bios -and $bios.SMBIOSBIOSVersion) { $bios.SMBIOSBIOSVersion } elseif ($regBios -and $regBios.BIOSVersion) { "$($regBios.BIOSVersion)".Trim() } else { "" }
-$biosDate = if ($bios -and $bios.ReleaseDate) { (Get-Date $bios.ReleaseDate -Format "MM/dd/yyyy") } elseif ($regBios -and $regBios.BIOSReleaseDate) { "$($regBios.BIOSReleaseDate)".Trim() } else { "" }
+$biosDate = try { if ($bios -and $bios.ReleaseDate) { (Get-Date $bios.ReleaseDate -Format "MM/dd/yyyy") } elseif ($regBios -and $regBios.BIOSReleaseDate) { "$($regBios.BIOSReleaseDate)".Trim() } else { "" } } catch { "" }
 $biosStr = "$biosVendor $biosVerNum" + $(if ($biosDate) { ", $biosDate" } else { "" })
 
 $biosMode = "Legacy"
@@ -4684,7 +4939,7 @@ try { if (Confirm-SecureBootUEFI -EA SilentlyContinue) { $secureBoot = "On" } } 
     if ($sbReg -eq 1) { $secureBoot = "On" }
 }
 
-$locale = [System.Globalization.RegionInfo]::CurrentRegion.EnglishName
+$locale = try { [System.Globalization.RegionInfo]::CurrentRegion.EnglishName } catch { "" }
 if (-not $locale) { $locale = (Get-Culture).EnglishName }
 $timeZone = [System.TimeZoneInfo]::Local.StandardName
 
@@ -4726,7 +4981,7 @@ try {
 
     # Task 3: Office License async
     $officeScanCode = @'
-$res = [PSCustomObject]@{ Found = $false; Name = ""; Status = ""; Key5 = ""; Grace = ""; IsLicensed = $false; VbsPath = "" }
+$res = [PSCustomObject]@{ Found = $false; Key5 = ""; IsLicensed = $false; VbsPath = "" }
 $candidatePaths = @(
     "C:\Program Files\Microsoft Office\Office16\ospp.vbs",
     "C:\Program Files (x86)\Microsoft Office\Office16\ospp.vbs",
@@ -4745,20 +5000,14 @@ if ($res.VbsPath) {
         $out = cscript //nologo "$($res.VbsPath)" /dstatus 2>$null
         foreach ($line in $out) {
             if ($line -match '(?i)(?:LICENSE NAME|Tên gói|Tên giấy phép):\s*(.+)') {
-                $res.Name = $matches[1].Trim()
                 $res.Found = $true
             }
             if ($line -match '(?i)(?:LICENSE STATUS|Trạng thái giấy phép):\s*(.+)') {
-                $s = $matches[1].Trim()
-                $res.Status = $s
-                if ($s -match '(?i)LICENSED|ĐÃ CÓ GIẤY PHÉP|ĐÃ KÍCH HOẠT') { $res.IsLicensed = $true }
+                if ($matches[1].Trim() -match '(?i)LICENSED|ĐÃ CÓ GIẤY PHÉP|ĐÃ KÍCH HOẠT') { $res.IsLicensed = $true }
             }
             if ($line -match '(?i)(?:Last 5 characters of installed product key|5 ký tự cuối của khóa):\s*([A-Za-z0-9]{5})') {
                 $res.Key5 = $matches[1].Trim()
                 $res.Found = $true
-            }
-            if ($line -match '(?i)(?:REMAINING GRACE|Thời gian ân hạn):\s*(.+)') {
-                $res.Grace = $matches[1].Trim()
             }
         }
     } catch {}
@@ -4827,7 +5076,8 @@ return $res
             foreach ($g in $hw.GPUs) {
                 $hwItems.Add([PSCustomObject]@{ Label = "GPU"; Value = "$g"; ValColor = $cLightGreen })
             }
-            $hwItems.Add([PSCustomObject]@{ Label = "RAM"; Value = "$($hw.RAMTotal) GB Total / $($hw.RAMAvail) GB Free"; ValColor = $cLightGreen })
+            $ramLblVal = if ($isVi) { "$($hw.RAMTotal) GB Tổng / $($hw.RAMAvail) GB Trống" } else { "$($hw.RAMTotal) GB Total / $($hw.RAMAvail) GB Free" }
+    $hwItems.Add([PSCustomObject]@{ Label = "RAM"; Value = $ramLblVal; ValColor = $cLightGreen })
             $hwItems.Add([PSCustomObject]@{ Label = if ($isVi) { "Bản BIOS" } else { "BIOS Ver" }; Value = "$($hw.BIOSVer)"; ValColor = $cLightCyan })
             $hwItems.Add([PSCustomObject]@{ Label = if ($isVi) { "Chế độ BIOS" } else { "BIOS Mode" }; Value = "$($hw.BIOSMode)"; ValColor = $cLightCyan })
             $secVal = if ($isVi) { if ($hw.SecureBoot -eq "On") { "Bật" } else { "Tắt" } } else { $hw.SecureBoot }
@@ -4886,7 +5136,7 @@ return $res
             "$cPurp$btnBatText$cReset"
         }
 
-        $availWinW = [math]::Max(8, $width - $btnBatText.Length - 1 - $winTag.Length)
+        $availWinW = [math]::Max(1, $width - $btnBatText.Length - 1 - $winTag.Length)
         $winSlice = if ($winStatDisp.Length -gt $availWinW) { $winStatDisp.Substring(0, $availWinW) } else { $winStatDisp.PadRight($availWinW) }
         Write-Host "$cCyan$winTag$cReset$winColor$winSlice$cReset $batStyle" -NoNewline
 
@@ -4981,13 +5231,15 @@ return $res
                     elseif ($script:officeFound) { $cYellow }
                     else { $cDim }
 
-        $btnOffText = if ($script:confirmUninstallOffice) {
-            if ($isVi) { "[ ⚠️ Xác nhận gỡ? ]" } else { "[ ⚠️ Confirm? ]" }
+        $btnOffText = if ($script:officeUninstalling) {
+            "[ $spChar ]"
+        } elseif ($script:confirmUninstallOffice) {
+            if ($isVi) { "[ ! Xác nhận gỡ? ]" } else { "[ ! Confirm? ]" }
         } else {
             if ($isVi) { "[ Gỡ mã key ]" } else { "[ Remove Key ]" }
         }
 
-        $offBtnStyle = if (-not $script:officeFound -or $script:officeLoading) {
+        $offBtnStyle = if (-not $script:officeFound -or $script:officeLoading -or $script:officeUninstalling) {
             "$cDim$btnOffText$cReset"
         } elseif ($script:confirmUninstallOffice) {
             "$ESC[48;2;190;30;30m$ESC[38;2;255;255;255m$btnOffText$cReset"
@@ -4997,7 +5249,7 @@ return $res
             "$cRed$btnOffText$cReset"
         }
 
-        $availOffW = [math]::Max(6, $width - $btnOffText.Length - 1 - $offTag.Length)
+        $availOffW = [math]::Max(1, $width - $btnOffText.Length - 1 - $offTag.Length)
         $offSlice = if ($offStatDisp.Length -gt $availOffW) { $offStatDisp.Substring(0, $availOffW) } else { $offStatDisp.PadRight($availOffW) }
         Write-Host "$cCyan$offTag$cReset$offColor$offSlice$cReset $offBtnStyle" -NoNewline
 
@@ -5006,9 +5258,9 @@ return $res
         # ==============================================================================
         Set-CursorPos 2 $hintY
         $hintStr = if ($global:expertMode) {
-            if ($isVi) { "[i] Bấm để copy | Cuộn: Lăn chuột" } else { "[i] Click to copy | Scroll: Wheel" }
+            if ($isVi) { "[i] Bấm để chép | Cuộn: Lăn chuột" } else { "[i] Click to copy | Scroll: Wheel" }
         } else {
-            if ($isVi) { "[i] Bấm để copy | Gỡ key: Cần Expert" } else { "[i] Click to copy | Key: Need Expert" }
+            if ($isVi) { "[i] Bấm chép | Gỡ key: Cần Chuyên gia" } else { "[i] Click to copy | Key: Need Expert" }
         }
         $plain = $script:AnsiRegex.Replace($hintStr, '')
         if ($plain.Length -gt 38) { $hintStr = $hintStr.Substring(0, 38); $plain = $plain.Substring(0, 38) }
@@ -5031,25 +5283,31 @@ return $res
     $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
     $wasLeft = $false
     $running = $true
+    $initScanDoneNotified = $false
+    $script:officeUninstalling = $false
+    $psBatReport = $null
+    $asyncBatReport = $null
+    $psOfficeUnpkey = $null
+    $asyncOfficeUnpkey = $null
 
     try {
         while ($running) {
             Start-Sleep -Milliseconds 25
 
             # Flash effect timeout
-            if ($flashHwRow -ge 0 -and ([Environment]::TickCount - $flashTick) -gt 250) {
+            if ($flashHwRow -ge 0 -and [math]::Abs([Environment]::TickCount - $flashTick) -gt 250) {
                 $flashHwRow = -1
                 Render-SystemLicenseView
             }
             # 2-step confirmation timeout (revert after 3.5 seconds)
-            if ($script:confirmUninstallOffice -and ([Environment]::TickCount - $script:confirmUninstallOfficeTick) -gt 3500) {
+            if ($script:confirmUninstallOffice -and [math]::Abs([Environment]::TickCount - $script:confirmUninstallOfficeTick) -gt 3500) {
                 $script:confirmUninstallOffice = $false
                 Render-SystemLicenseView
             }
 
             # Spinner & Async Task Poll (every 70ms)
             $nowTick = [Environment]::TickCount
-            if (($nowTick - $lastSpinTick) -ge 70) {
+            if ([math]::Abs($nowTick - $lastSpinTick) -ge 70) {
                 $lastSpinTick = $nowTick
                 $spinIdx++
                 $spChar = $spChars[$spinIdx % $spChars.Count]
@@ -5059,7 +5317,7 @@ return $res
                 if ($asyncWin -and $asyncWin.IsCompleted) {
                     try {
                         $wRes = $psWin.EndInvoke($asyncWin)
-                        $script:winResultObj = $wRes
+                        $script:winResultObj = if ($wRes -and $wRes.Count -gt 0) { $wRes[0] } else { $wRes }
                     } catch {}
                     $script:winLoading = $false
                     try { $psWin.Dispose() } catch {}
@@ -5091,7 +5349,7 @@ return $res
                 if ($asyncOffice -and $asyncOffice.IsCompleted) {
                     try {
                         $offRes = $psOffice.EndInvoke($asyncOffice)
-                        $script:officeResultObj = $offRes
+                        $script:officeResultObj = if ($offRes -and $offRes.Count -gt 0) { $offRes[0] } else { $offRes }
                     } catch {}
                     $script:officeLoading = $false
                     try { $psOffice.Dispose() } catch {}
@@ -5100,6 +5358,92 @@ return $res
                     $needsRedraw = $true
                 } elseif ($script:officeLoading) {
                     $needsRedraw = $true
+                }
+
+                # 4. Check Battery Report Async Task
+                if ($asyncBatReport) {
+                    if ($asyncBatReport.IsCompleted) {
+                        try {
+                            $bRes = $psBatReport.EndInvoke($asyncBatReport)
+                            $bObj = if ($bRes -and $bRes.Count -gt 0) { $bRes[0] } else { $bRes }
+                            if ($bObj -and $bObj.Success -and (Test-Path -LiteralPath $bObj.Path)) {
+                                Start-Process $bObj.Path
+                                Write-RightLog "OUT" (T "Đã mở Báo cáo Pin HTML: $($bObj.Path)" "Opened Battery Report HTML: $($bObj.Path)") $cGreen
+                                Set-Activity "OK" (T "Đã mở báo cáo pin" "Battery Report Opened") $cGreen
+                            } elseif ($bObj -and $bObj.Error) {
+                                Write-RightLog "ERROR" (T "Lỗi khi tạo báo cáo pin: $($bObj.Error)" "Error creating battery report: $($bObj.Error)") $cRed
+                                Set-Activity "!" (T "Lỗi tạo báo cáo pin" "Battery report error") $cRed
+                            } else {
+                                Write-RightLog "WARN" (T "Hệ thống không tìm thấy pin hoặc không thể tạo báo cáo." "No battery detected or report generation failed.") $cYellow
+                                Set-Activity "!" (T "Không tìm thấy pin" "No battery detected") $cYellow
+                            }
+                        } catch {
+                            Write-RightLog "ERROR" (T "Lỗi khi tạo báo cáo pin: $_" "Error creating battery report: $_") $cRed
+                            Set-Activity "!" (T "Lỗi tạo báo cáo pin" "Battery report error") $cRed
+                        } finally {
+                            try { $psBatReport.Dispose() } catch {}
+                            $psBatReport = $null
+                            $asyncBatReport = $null
+                            $script:isTaskRunning = ($null -ne $asyncOfficeUnpkey)
+                            if (-not (Test-IsAnyTaskRunning)) {
+                                Show-LeftBackButton
+                                Redraw-CurrentActionBox
+                            }
+                            Draw-StatusPane
+                            Draw-FooterBar
+                            $needsRedraw = $true
+                        }
+                    } else {
+                        Set-ActivityBilingual $spChar "Đang xuất báo cáo pin..." "Generating battery report..." $cYellow
+                    }
+                }
+
+                # 5. Check Office Uninstall Async Task
+                if ($asyncOfficeUnpkey) {
+                    if ($asyncOfficeUnpkey.IsCompleted) {
+                        try {
+                            $uRes = $psOfficeUnpkey.EndInvoke($asyncOfficeUnpkey)
+                            $uObj = if ($uRes -and $uRes.Count -gt 0) { $uRes[0] } else { $uRes }
+                            if ($uObj -and $uObj.Success) {
+                                Write-RightLog "OUT" (T "Đã gửi lệnh gỡ key Office: $($uObj.Key5)" "Sent uninstall key command for $($uObj.Key5)") $cGreen
+                                Set-Activity "OK" (T "Đã gỡ mã key Office" "Office Key Uninstalled") $cGreen
+                                if ($psOffice) { try { $psOffice.Stop() } catch {}; try { $psOffice.Dispose() } catch {} }
+                                $psOffice = [powershell]::Create()
+                                $null = $psOffice.AddScript($officeScanCode)
+                                $asyncOffice = $psOffice.BeginInvoke()
+                                $script:officeLoading = $true
+                            } else {
+                                $uErr = if ($uObj -and $uObj.Error) { $uObj.Error } else { T "Lỗi không xác định" "Unknown error" }
+                                Write-RightLog "ERROR" (T "Lỗi khi gỡ key Office: $uErr" "Error uninstalling Office key: $uErr") $cRed
+                                Set-Activity "!" (T "Lỗi gỡ key Office" "Office Key Uninstall Error") $cRed
+                            }
+                        } catch {
+                            Write-RightLog "ERROR" (T "Lỗi khi gỡ key Office: $_" "Error uninstalling Office key: $_") $cRed
+                            Set-Activity "!" (T "Lỗi gỡ key Office" "Office Key Uninstall Error") $cRed
+                        } finally {
+                            try { $psOfficeUnpkey.Dispose() } catch {}
+                            $psOfficeUnpkey = $null
+                            $asyncOfficeUnpkey = $null
+                            $script:officeUninstalling = $false
+                            $script:isTaskRunning = ($null -ne $asyncBatReport)
+                            if (-not (Test-IsAnyTaskRunning)) {
+                                Show-LeftBackButton
+                                Redraw-CurrentActionBox
+                            }
+                            Draw-StatusPane
+                            Draw-FooterBar
+                            $needsRedraw = $true
+                        }
+                    } else {
+                        Set-ActivityBilingual $spChar "Đang gỡ mã key Office..." "Uninstalling Office key..." $cYellow
+                        $needsRedraw = $true
+                    }
+                }
+
+                # One-shot transition to IDLE when all 3 initial scans finish
+                if (-not $initScanDoneNotified -and -not $script:winLoading -and -not $script:hwLoading -and -not $script:officeLoading -and -not $script:isTaskRunning -and -not $asyncBatReport -and -not $asyncOfficeUnpkey) {
+                    $initScanDoneNotified = $true
+                    Set-Activity "IDLE" (T "Sẵn sàng: Hệ thống & Bản quyền" "Ready: System & License") $cLightCyan
                 }
 
                 if ($needsRedraw) {
@@ -5132,6 +5476,10 @@ return $res
                 if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown) {
                     $vk = $rec.KeyEvent.wVirtualKeyCode
                     if ($vk -eq 27) { # ESC
+                        if (Test-IsAnyTaskRunning) {
+                            Write-RightLog "#" (T "Không thể thoát khi tác vụ hệ thống đang chạy" "Cannot exit while system task is running") $cYellow
+                            continue
+                        }
                         Write-RightLog "$" (T "Đã thoát Thông tin Hệ thống" "Exited System Info") $cDim
                         $running = $false
                         break
@@ -5177,8 +5525,10 @@ return $res
                     $btnBatText = if ($isVi) { "[ Báo cáo Pin ]" } else { "[ Battery Report ]" }
                     $batStartX = 39 - $btnBatText.Length + 1
 
-                    $btnOffText = if ($script:confirmUninstallOffice) {
-                        if ($isVi) { "[ ⚠️ Xác nhận gỡ? ]" } else { "[ ⚠️ Confirm? ]" }
+                    $btnOffText = if ($script:officeUninstalling) {
+                        "[ $spChar ]"
+                    } elseif ($script:confirmUninstallOffice) {
+                        if ($isVi) { "[ ! Xác nhận gỡ? ]" } else { "[ ! Confirm? ]" }
                     } else {
                         if ($isVi) { "[ Gỡ mã key ]" } else { "[ Remove Key ]" }
                     }
@@ -5200,40 +5550,28 @@ return $res
                     if (Process-LogScrollEvents $mEvent) { continue }
 
                     # Global target hover
-                    $target = Get-HoverTarget $posX $posY
-                    if ($target -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $target
-                        if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                        if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                            Draw-RightLogPane
-                        }
-                        if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                                Show-LeftBackButton $target
-                            } else {
-                                Hide-LeftBackButton
-                            }
-                        }
-                    }
+                    Update-GlobalHover $posX $posY | Out-Null
+                    $target = $script:currentHoverTarget
 
                     # Back Button / Breadcrumb click
                     if ($isLeftClick) {
-                        if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
+                        if ($target -eq "BACK_BTN") {
+                            if (Test-IsAnyTaskRunning) {
+                                Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
+                                continue
+                            }
                             Lock-Input 300
                             Write-RightLog "$" (T "Đã thoát Thông tin Hệ thống & Bản quyền" "Exited System & License Info") $cDim
                             $running = $false
                             break
                         }
+                        if ($target -eq "ACTIVITY_STOP" -and ($asyncBatReport -or $asyncOfficeUnpkey)) {
+                            Write-RightLog "#" (T "Không thể hủy giữa chừng lệnh hệ thống này" "Cannot cancel this system operation mid-flight") $cYellow
+                            continue
+                        }
                         $gClick = Handle-GlobalClick $posX $posY
                         if ($gClick -and $gClick -ne "NONE") {
-                            if ($gClick -eq "BREADCRUMB_NAV") {
-                                Write-RightLog "$" (T "Thoát qua Breadcrumb" "Exited via Breadcrumb") $cDim
+                            if ($gClick -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav) {
                                 $running = $false
                                 break
                             }
@@ -5278,7 +5616,7 @@ return $res
                         $newControl = "BATTERY_BTN"
                     }
                     # 2. Office Uninstall button (Row officeRowYCoord, col offStartX to 39)
-                    elseif ($posY -eq $officeRowYCoord -and $posX -ge $offStartX -and $posX -le 39 -and $script:officeFound -and -not $script:officeLoading) {
+                    elseif ($posY -eq $officeRowYCoord -and $posX -ge $offStartX -and $posX -le 39 -and $script:officeFound -and -not $script:officeLoading -and -not $script:officeUninstalling) {
                         $newControl = "OFFICE_UNINSTALL"
                     }
                     # 3. Horizontal Scrollbar hover
@@ -5302,30 +5640,38 @@ return $res
 
                     # Battery Report Button Click (Unrestricted - anyone can view battery report)
                     if ($isLeftClick -and $newControl -eq "BATTERY_BTN") {
+                        if ($asyncBatReport -or $script:isTaskRunning) { continue }
                         Write-RightLog "IN" (T "Đang tạo Báo cáo Pin Windows..." "Generating Windows Battery Report...") $cCyan
-                        Set-Activity "RUN" (T "Đang xuất báo cáo pin..." "Generating battery report...") $cYellow
-                        try {
-                            $batReportPath = "$env:TEMP\battery-report.html"
-                            Start-Process -FilePath "powercfg.exe" -ArgumentList "/batteryreport /output `"$batReportPath`"" -WindowStyle Hidden -Wait | Out-Null
-                            if (Test-Path $batReportPath) {
-                                Start-Process $batReportPath
-                                Write-RightLog "OUT" (T "Đã mở Báo cáo Pin HTML: $batReportPath" "Opened Battery Report HTML: $batReportPath") $cGreen
-                                Set-Activity "OK" (T "Đã mở báo cáo pin" "Battery Report Opened") $cGreen
-                            } else {
-                                Write-RightLog "WARN" (T "Hệ thống không tìm thấy pin hoặc không thể tạo báo cáo." "No battery detected or report generation failed.") $cYellow
-                                Set-Activity "!" (T "Không tìm thấy pin" "No battery detected") $cYellow
-                            }
-                        } catch {
-                            Write-RightLog "ERROR" (T "Lỗi khi tạo báo cáo pin: $_" "Error creating battery report: $_") $cRed
-                        }
+                        $batReportPath = "$env:TEMP\battery-report.html"
+                        $batCode = @'
+param($outPath)
+$res = [PSCustomObject]@{ Success = $false; Path = $outPath; Error = "" }
+try {
+    $p = Start-Process -FilePath "powercfg.exe" -ArgumentList "/batteryreport /output `"$outPath`"" -WindowStyle Hidden -Wait -PassThru
+    $res.Success = ($p.ExitCode -eq 0 -and (Test-Path -LiteralPath $outPath))
+} catch {
+    $res.Error = $_.ToString()
+}
+return $res
+'@
+                        if ($psBatReport) { try { $psBatReport.Dispose() } catch {} }
+                        $psBatReport = [powershell]::Create()
+                        $null = $psBatReport.AddScript($batCode).AddArgument($batReportPath)
+                        $asyncBatReport = $psBatReport.BeginInvoke()
+                        $script:isTaskRunning = $true
+                        Hide-LeftBackButton
+                        Draw-StatusPane
+                        Draw-FooterBar
+                        Set-ActivityBilingual $spInit "Đang xuất báo cáo pin..." "Generating battery report..." $cYellow
                         continue
                     }
 
                     # Office Uninstall Key Button Click (Protected by Expert Mode + Admin + 2-Step Confirmation)
                     if ($isLeftClick -and $newControl -eq "OFFICE_UNINSTALL") {
+                        if ($script:officeUninstalling -or $script:isTaskRunning) { continue }
                         # 1. Permission check: Expert Mode
                         if (-not $global:expertMode) {
-                            Write-RightLog "WARN" (T "Gỡ mã bản quyền Office yêu cầu Chế độ chuyên gia! Vui lòng bật [Expert Mode]." "Uninstalling Office key requires Expert Mode! Please enable [Expert Mode].") $cYellow
+                            Write-RightLog "WARN" (T "Gỡ mã bản quyền Office yêu cầu Chế độ chuyên gia! Vui lòng bật [Chuyên gia]." "Uninstalling Office key requires Expert Mode! Please enable [Expert Mode].") $cYellow
                             Set-Activity "!" (T "Yêu cầu Chế độ chuyên gia" "Expert Mode Required") $cYellow
                             continue
                         }
@@ -5334,13 +5680,21 @@ return $res
                         if (-not $isAdmin) {
                             Write-RightLog "WARN" (T "Gỡ mã bản quyền Office yêu cầu quyền Administrator!" "Uninstalling Office key requires Administrator privileges!") $cRed
                             Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
-                            if (Require-AdminOrPrompt "GỠ MÃ KEY OFFICE" "UNINSTALL OFFICE KEY") {}
+                            if (-not (Require-AdminOrPrompt "GỠ MÃ KEY OFFICE" "UNINSTALL OFFICE KEY")) {
+                                if ($script:pendingBreadcrumbNav) {
+                                    $running = $false
+                                    break
+                                }
+                                Start-ActionView "HỆ THỐNG & BẢN QUYỀN" $cCyan "SYSTEM & LICENSE INFO" -IdleMode
+                                Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
+                                Render-SystemLicenseView
+                            }
                             continue
                         }
 
                         # 3. Two-step confirmation: Prevent accidental click
                         $nowTick = [Environment]::TickCount
-                        if (-not $script:confirmUninstallOffice -or ($nowTick - $script:confirmUninstallOfficeTick) -gt 3500) {
+                        if (-not $script:confirmUninstallOffice -or [math]::Abs($nowTick - $script:confirmUninstallOfficeTick) -gt 3500) {
                             $script:confirmUninstallOffice = $true
                             $script:confirmUninstallOfficeTick = $nowTick
                             Write-RightLog "WARN" (T "Cảnh báo: Nhấp nút lần nữa trong 3 giây để xác nhận gỡ key Office ($script:officeKey5)." "Warning: Click button again within 3s to confirm Office key removal ($script:officeKey5).") $cYellow
@@ -5352,24 +5706,31 @@ return $res
 
                         $k5 = $script:officeKey5
                         $vbs = $script:officeVbsPath
-                        if ($k5 -and $vbs -and (Test-Path $vbs)) {
+                        if ($k5 -and $vbs -and (Test-Path -LiteralPath $vbs)) {
                             Write-RightLog "WARN" (T "Đang gỡ khóa bản quyền Office đuôi $k5..." "Uninstalling Office product key ending in $k5...") $cYellow
-                            Set-Activity "RUN" (T "Đang gỡ mã key Office..." "Uninstalling Office key...") $cYellow
-                            try {
-                                $null = cscript //nologo "$vbs" /unpkey:$k5 2>&1
-                                Write-RightLog "OUT" (T "Đã gửi lệnh gỡ key Office: $k5" "Sent uninstall key command for $k5") $cGreen
-                                Set-Activity "OK" (T "Đã gỡ mã key Office" "Office Key Uninstalled") $cGreen
-
-                                # Re-trigger Office async scan to refresh status
-                                $psOffice = [powershell]::Create()
-                                $null = $psOffice.AddScript($officeScanCode)
-                                $asyncOffice = $psOffice.BeginInvoke()
-                                $script:officeLoading = $true
-                                Update-SystemLicenseStrings
-                                Render-SystemLicenseView
-                            } catch {
-                                Write-RightLog "ERROR" (T "Lỗi khi gỡ key Office: $_" "Error uninstalling Office key: $_") $cRed
-                            }
+                            $officeUnpkeyCode = @'
+param($vbsPath, $key5)
+$res = [PSCustomObject]@{ Success = $false; Key5 = $key5; Error = "" }
+try {
+    $out = & cscript //nologo "$vbsPath" "/unpkey:$key5" 2>&1
+    $res.Success = ($LASTEXITCODE -eq 0 -or (($out -join ' ') -match '(?i)successful|thành công'))
+    if (-not $res.Success -and $out) { $res.Error = ($out -join ' ') }
+} catch {
+    $res.Error = $_.ToString()
+}
+return $res
+'@
+                            if ($psOfficeUnpkey) { try { $psOfficeUnpkey.Dispose() } catch {} }
+                            $psOfficeUnpkey = [powershell]::Create()
+                            $null = $psOfficeUnpkey.AddScript($officeUnpkeyCode).AddArgument($vbs).AddArgument($k5)
+                            $asyncOfficeUnpkey = $psOfficeUnpkey.BeginInvoke()
+                            $script:officeUninstalling = $true
+                            $script:isTaskRunning = $true
+                            Hide-LeftBackButton
+                            Draw-StatusPane
+                            Draw-FooterBar
+                            Set-ActivityBilingual $spInit "Đang gỡ mã key Office..." "Uninstalling Office key..." $cYellow
+                            Render-SystemLicenseView
                         } else {
                             Write-RightLog "WARN" (T "Không tìm thấy khóa Office 5 ký tự để gỡ." "No 5-digit Office key found to uninstall.") $cYellow
                         }
@@ -5397,9 +5758,15 @@ return $res
             }
         }
     } finally {
-        if ($psWin) { try { $psWin.Dispose() } catch {} }
-        if ($psHw) { try { $psHw.Dispose() } catch {} }
-        if ($psOffice) { try { $psOffice.Dispose() } catch {} }
+        if ($psWin) { try { $psWin.Stop() } catch {}; try { $psWin.Dispose() } catch {} }
+        if ($psHw) { try { $psHw.Stop() } catch {}; try { $psHw.Dispose() } catch {} }
+        if ($psOffice) { try { $psOffice.Stop() } catch {}; try { $psOffice.Dispose() } catch {} }
+        if ($psBatReport) { try { $psBatReport.Stop() } catch {}; try { $psBatReport.Dispose() } catch {} }
+        if ($psOfficeUnpkey) { try { $psOfficeUnpkey.Stop() } catch {}; try { $psOfficeUnpkey.Dispose() } catch {} }
+        $script:officeUninstalling = $false
+        $script:adapterLoading = $false
+        $script:isTaskRunning = $false
+        $script:stopRequested = $false
         $script:currentHoverTarget = "NONE"
         $script:currentClickTarget = "NONE"
         $global:onLanguageChanged = $null
@@ -5407,9 +5774,11 @@ return $res
         $global:currentActionTitleEn = $null
         $global:currentActionName = $null
         $global:currentActionBorderColor = $null
-        Update-IdleActivity
-        Draw-LeftMenu $false
-        Draw-StatusPane
+        if (-not $script:pendingBreadcrumbNav) {
+            Update-IdleActivity
+            Draw-LeftMenu $false
+            Draw-StatusPane
+        }
     }
 }
 
@@ -5418,461 +5787,60 @@ function Invoke-KillNotRespondingTasks() {
     Write-DebugLog "&&" "[4.2] Invoking Kill Frozen Tasks..."
     Start-ActionView "TẮT TÁC VỤ BỊ TREO/ĐƠ" $cCyan "KILL FROZEN TASKS"
     Write-RightLog "IN" (T "Đang quét và tắt các tác vụ bị treo..." "Scanning and killing frozen tasks (Not Responding)...") $cYellow
-    # Terminating frozen tasks
     Invoke-ActionWithSpinner 'taskkill.exe /F /FI "status eq NOT RESPONDING"' (T "Đang tắt tác vụ treo..." "Terminating frozen apps...") $cYellow 5 | Out-Null
-    Update-LeftConsoleLine (T " [OK] Đã tắt các tác vụ bị treo." " [OK] Frozen tasks terminated.") $cGreen
-    Write-RightLog "OUT" (T "Đã hoàn tất tắt các tiến trình bị treo." "Frozen tasks termination complete.") $cGreen
-    Set-Activity "OK" (T "Hoàn thành: Tắt tác vụ treo" "Done: Kill Frozen Tasks") $cGreen
+    if (-not $script:lastTaskCancelled) {
+        Update-LeftConsoleLine (T " [OK] Đã tắt các tác vụ bị treo." " [OK] Frozen tasks terminated.") $cGreen
+        Write-RightLog "OUT" (T "Đã hoàn tất tắt các tiến trình bị treo." "Frozen tasks termination complete.") $cGreen
+        Set-Activity "OK" (T "Hoàn thành: Tắt tác vụ treo" "Done: Kill Frozen Tasks") $cGreen
+    } else {
+        Set-Activity "!" (T "Đã dừng: Tắt tác vụ treo" "Stopped: Kill Frozen Tasks") $cYellow
+    }
     Wait-LeftReturn
 }
 
-function Get-RamTrayPathFromLink() {
-    $linkFile = "$env:LocalAppData\WCaO\Link.wcao"
-    if (-not (Test-Path $linkFile)) {
-        $oldLink = "$env:LocalAppData\WCaO_Toolkit\Link.wcao"
-        if (Test-Path $oldLink) { $linkFile = $oldLink }
-    }
-    if (Test-Path $linkFile) {
-        try {
-            foreach ($line in [System.IO.File]::ReadAllLines($linkFile, [System.Text.Encoding]::UTF8)) {
-                if ($line -match '^\s*WCAO_RAM=(.*)$') {
-                    $p = $matches[1].Trim()
-                    if ($p -and (Test-Path $p)) { return $p }
-                }
-            }
-        } catch {}
-    }
-    $defExe1 = "$script:scriptDir\WCaO_RAM\WCaO_RAM.exe"
-    if (Test-Path $defExe1) { return $defExe1 }
-    $defExe2 = "$script:scriptDir\WCaO_RAM.exe"
-    if (Test-Path $defExe2) { return $defExe2 }
-    $defExe3 = "$env:LocalAppData\WCaO\WCaO_RAM\WCaO_RAM.exe"
-    if (Test-Path $defExe3) { return $defExe3 }
-    $defBat1 = "$script:scriptDir\WCaO_RAM.bat"
-    if (Test-Path $defBat1) { return $defBat1 }
-    $defBat2 = "$env:LocalAppData\WCaO\WCaO_RAM\WCaO_RAM.bat"
-    if (Test-Path $defBat2) { return $defBat2 }
-    return "$defExe1"
-}
 
-function New-RamTrayScriptFile($targetPath) {
-    $targetDir = Split-Path $targetPath
-    if ($targetDir -and -not (Test-Path $targetDir)) { [System.IO.Directory]::CreateDirectory($targetDir) | Out-Null }
-    
-    $downloadSuccess = $false
-    $url = "https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO_RAM/WCaO_RAM.exe"
+# --- [4.3] Restart Windows Explorer ---
+function Invoke-RestartExplorer() {
+    Write-DebugLog "&&" "[4.3] Invoking Restart Windows Explorer..."
+    Start-ActionView "KHỞI ĐỘNG EXPLORER" $cCyan "RESTART EXPLORER" -IdleMode
+    $ans = Wait-SingleKey (T "Khởi động lại Windows Explorer ngay?" "Restart Windows Explorer now?") @('Y','N')
+    if ($script:pendingBreadcrumbNav -or $ans -ne "Y") { return }
+    $msgExpRestart = T "Đang khởi động lại Explorer..." "Restarting Explorer..."
+    Write-RightLog "IN" (T "Đang khởi động lại Windows Explorer..." "Restarting Windows Explorer...") $cYellow
+    Write-LeftConsoleProgress $msgExpRestart $cYellow
+    $expCancelled = $false
+    Enter-BatchTask
     try {
-        Write-RightLog "NET" (T "Đang tải WCaO_RAM.exe từ GitHub..." "Downloading WCaO_RAM.exe from GitHub...") $cCyan
-        $tmpDownload = "$targetPath.tmp"
-        if (Test-Path $tmpDownload) { Remove-Item -Path $tmpDownload -Force -ErrorAction SilentlyContinue }
-        
-        [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls13
-        $wc = New-Object System.Net.WebClient
-        $wc.Headers.Add("User-Agent", "WCaO_Toolkit")
-        $wc.DownloadFile($url, $tmpDownload)
-        if ((Test-Path $tmpDownload) -and (Get-Item $tmpDownload).Length -gt 50000) {
-            Move-Item -Path $tmpDownload -Destination $targetPath -Force
-            $downloadSuccess = $true
-            Write-RightLog "OK" (T "Đã tải thành công WCaO_RAM.exe từ GitHub!" "Downloaded WCaO_RAM.exe successfully from GitHub!") $cGreen
+        Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
+        if ($script:lastTaskCancelled) {
+            $expCancelled = $true
         } else {
-            if (Test-Path $tmpDownload) { Remove-Item -Path $tmpDownload -Force -ErrorAction SilentlyContinue }
-        }
-    } catch {
-        Write-RightLog "WARN" (T "Không thể tải từ GitHub: $($_.Exception.Message)" "Could not download from GitHub: $($_.Exception.Message)") $cYellow
-    }
-
-    if (-not $downloadSuccess) {
-        $candidates = @(
-            "$script:scriptDir\WCaO_RAM\WCaO_RAM.exe",
-            "$script:scriptDir\WCaO_RAM.exe",
-            "$env:LocalAppData\WCaO\WCaO_RAM\WCaO_RAM.exe",
-            "$script:scriptDir\WCaO_RAM.bat"
-        )
-        $src = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-        if ($src) {
-            Copy-Item -Path $src -Destination $targetPath -Force
-            Write-RightLog "INFO" (T "Đã sao chép tệp từ nguồn cục bộ ($src)" "Copied file from local source ($src)") $cLightCyan
-        }
-    }
-    Update-WcaoLinkRegistry -ramTrayPath $targetPath
-}
-
-function Prompt-SaveRamTrayPath($currentPath) {
-    $isVi = ($global:selectedLang -eq "Vietnamese")
-    try {
-        Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-        $saveDialog = New-Object System.Windows.Forms.SaveFileDialog
-        $saveDialog.FileName = "WCaO_RAM.exe"
-        $saveDialog.Filter = "Executable Files (*.exe)|*.exe|Batch Files (*.bat)|*.bat|All Files (*.*)|*.*"
-        $saveDialog.Title = if ($isVi) { "Chọn vị trí lưu WCaO_RAM.exe" } else { "Save WCaO_RAM.exe To..." }
-        $initDir = if ($currentPath -and (Split-Path $currentPath) -and (Test-Path (Split-Path $currentPath))) {
-            Split-Path $currentPath
-        } else {
-            "$env:LocalAppData\WCaO\WCaO_RAM"
-        }
-        if (-not (Test-Path $initDir)) { [System.IO.Directory]::CreateDirectory($initDir) | Out-Null }
-        $saveDialog.InitialDirectory = $initDir
-        if ($saveDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-            return $saveDialog.FileName
-        }
-    } catch {
-        Write-RightLog "ERR" (T "Lỗi khi mở hộp thoại lưu tệp: $_" "Error opening save file dialog: $_") $cRed
-    }
-    return $null
-}
-
-function Test-WcaoRamMutexRunning() {
-    $names = @("WCaO_RAM_Tray_Mutex", "Global\WCaO_RAM_Tray_Mutex", "WCaO_RAM_GUI_Mutex", "Global\WCaO_RAM_GUI_Mutex", "WCaO_RAM_Single_Mutex")
-    foreach ($n in $names) {
-        $m = $null
-        try {
-            if ([System.Threading.Mutex]::TryOpenExisting($n, [ref]$m)) {
-                if ($m) { $m.Close() }
-                return $true
-            }
-        } catch [System.UnauthorizedAccessException] {
-            return $true
-        } catch {}
-        if ($m) { try { $m.Close() } catch {} }
-    }
-    return $false
-}
-
-function Get-WcaoRamRunningProcess() {
-    try {
-        $p = Get-Process -Name "WCaO_RAM" -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($p) { return $p }
-    } catch {}
-    try {
-        $cim = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*WCaO_RAM.bat*" } | Select-Object -First 1
-        if ($cim) { return [PSCustomObject]@{ Id = $cim.ProcessId; ProcessName = "powershell" } }
-    } catch {}
-    return $null
-}
-
-function Test-WcaoRamAutostartEnabled() {
-    $startupPath = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\WCaO_RAM.lnk"
-    if (Test-Path $startupPath) { return $true }
-    $ts = $null
-    try {
-        $ts = New-Object -ComObject "Schedule.Service"
-        $ts.Connect()
-        $folder = $ts.GetFolder("\")
-        $task = $folder.GetTask("WCaO_RAM_Daemon")
-        if ($task -and $task.Enabled) { return $true }
-    } catch {}
-    finally {
-        if ($ts) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($ts) | Out-Null } catch {} }
-    }
-    return $false
-}
-
-function Stop-WcaoRamGracefully() {
-    try {
-        $msgQuit = [ConsoleMouse]::RegisterWindowMessage("WCaO_RAM_Quit")
-        if ($msgQuit -ne 0) {
-            [ConsoleMouse]::PostMessage([IntPtr]0xFFFF, $msgQuit, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-        }
-    } catch {}
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($sw.ElapsedMilliseconds -lt 400) {
-        if (-not (Test-WcaoRamMutexRunning) -and -not (Get-WcaoRamRunningProcess)) { return }
-        Start-Sleep -Milliseconds 40
-    }
-    try {
-        Get-Process -Name "WCaO_RAM" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    } catch {}
-    try {
-        Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like "*WCaO_RAM.bat*" } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    } catch {}
-}
-
-# --- [4.3] RAM Management & Tray ---
-function Invoke-RamTrayManager() {
-    Write-DebugLog "&&" "[4.3] Invoking RAM Management & Tray Manager..."
-    Write-RightLog "IN" (T "Mở bảng điều khiển Quản lý RAM ngầm" "Opened RAM Management dashboard") $cWhite
-    Write-RightLog "INFO" (T "[i] Click chuột vào các thẻ [ ... ] để bật/tắt hoặc cấu hình" "[i] Click [ ... ] badges to toggle or configure") $cLightCyan
-
-    $badgeGui = "${cCyan}[ GUI ]${cReset}"
-    $firstRun = $true
-    $needRedraw = $true
-    $lastLang = $global:selectedLang
-    $script:ramLangDirty = $false
-    $global:onLanguageChanged = { $script:ramLangDirty = $true }
-
-    try {
-        while ($true) {
-            if ($script:ramLangDirty -or $global:selectedLang -ne $lastLang) {
-                $lastLang = $global:selectedLang
-                $script:ramLangDirty = $false
-                $needRedraw = $true
-            }
-
-            $isVi = ($global:selectedLang -eq "Vietnamese")
-            $lblFile = T "  Tệp Module  : " "  Module File : "
-            $lblProc = T "  Tiến trình  : " "  Tray Process: "
-            $lblAuto = T "  Khởi động   : " "  Win Startup : "
-            $lblHint = T "  Nhấp các thẻ [ ... ] để điều khiển." "  Click [ ... ] badges to control."
-
-            $ramTrayPath = Get-RamTrayPathFromLink
-            $fileExists = [bool]($ramTrayPath -and (Test-Path -LiteralPath $ramTrayPath))
-
-            $mutexRunning = Test-WcaoRamMutexRunning
-            $runningProc = Get-WcaoRamRunningProcess
-
-            $isRunning = $mutexRunning -or [bool]$runningProc
-            $runningPid = if ($runningProc) { $runningProc.Id } else { $null }
-            $startupPath = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\WCaO_RAM.lnk"
-            $isAutostart = Test-WcaoRamAutostartEnabled
-
-            $badgeReady = T "[ SẴN SÀNG ]" "[ READY ]"
-            $badgeMissing = T "[ CHƯA TẠO ]" "[ MISSING ]"
-            $badgeRunning = T "[ ĐANG CHẠY ]" "[ RUNNING ]"
-            $badgeStopped = T "[ ĐÃ DỪNG ]" "[ STOPPED ]"
-            $badgeEnabled = T "[ BẬT ]" "[ ENABLED ]"
-            $badgeDisabled = T "[ TẮT ]" "[ DISABLED ]"
-
-            $fileStatus = if ($fileExists) { "${cGreen}$badgeReady${cReset}" } else { "${cRed}$badgeMissing${cReset}" }
-            $procStatus = if ($isRunning) { "${cGreen}$badgeRunning${cReset}" } else { "${cYellow}$badgeStopped${cReset}" }
-            $autoStatus = if ($isAutostart) { "${cGreen}$badgeEnabled${cReset}" } else { "${cRed}$badgeDisabled${cReset}" }
-            $guiGap = if ($isVi -and $isRunning) { "  " } else { "   " }
-
-            if ($firstRun) {
-                Start-ActionView "QUẢN LÝ RAM" $cCyan "RAM MANAGEMENT"
-                $firstRun = $false
-            }
-
-            if ($needRedraw) {
-                $targetLines = @(
-                    "$lblFile$fileStatus",
-                    "$lblProc$procStatus$guiGap$badgeGui",
-                    "$lblAuto$autoStatus",
-                    "",
-                    $lblHint
-                )
-                $maxLines = [math]::Max($targetLines.Count, [math]::Max($leftConsoleLines.Count, 7))
-                for ($li = 0; $li -lt $maxLines; $li++) {
-                    $fLine = if ($li -lt $targetLines.Count) { $targetLines[$li] } else { "" }
-                    Set-CursorPos 2 (5 + $li)
-                    $plain = $script:AnsiRegex.Replace($fLine, "")
-                    $pad = " " * [math]::Max(0, 39 - $plain.Length)
-                    Write-Host "$fLine$pad" -NoNewline
-                }
-                $leftConsoleLines.Clear()
-                foreach ($tl in $targetLines) {
-                    $leftConsoleLines.Add($tl)
-                }
-                $needRedraw = $false
-            }
-
-            $opt = Wait-SingleKey $null @('RAM_STATUS') 1000
-            if ($opt -eq 'TIMEOUT') {
-                if ($script:ramLangDirty -or $global:selectedLang -ne $lastLang) {
-                    $lastLang = $global:selectedLang
-                    $script:ramLangDirty = $false
-                    $needRedraw = $true
-                }
-                $curRunning = (Test-WcaoRamMutexRunning) -or [bool](Get-WcaoRamRunningProcess)
-                $curAuto = Test-WcaoRamAutostartEnabled
-                $curFile = [bool]($ramTrayPath -and (Test-Path -LiteralPath $ramTrayPath))
-
-                if ($curRunning -ne $isRunning -or $curAuto -ne $isAutostart -or $curFile -ne $fileExists) {
-                    $needRedraw = $true
-                    $script:lastMenuHoverLine = -1
-                    $script:lastMenuHoverSub = 0
-                }
-                continue
-            }
-
-            if (-not $opt -or $opt -eq 'ESC') {
-                $script:lastMenuHoverLine = -1
-                $script:lastMenuHoverSub = 0
-                Write-RightLog "$" (T "Đã thoát Quản lý RAM Khay Hệ thống" "Exited RAM Tray Manager") $cDim
-                break
-            }
-
-            $needRedraw = $true
-            $script:lastMenuHoverLine = -1
-            $script:lastMenuHoverSub = 0
-
-            if ($opt -eq 'GUI') {
-                if ($isRunning) {
-                    try {
-                        $msgShow = [ConsoleMouse]::RegisterWindowMessage("WCaO_RAM_ShowGUI")
-                        if ($msgShow -ne 0) {
-                            [ConsoleMouse]::PostMessage([IntPtr]0xFFFF, $msgShow, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-                        }
-                    } catch {}
-                    Write-RightLog "OUT" (T "Đã gửi tín hiệu hiển thị Giao diện Quản lý RAM!" "Brought RAM Manager GUI to foreground!") $cGreen
-                    Set-Activity "OK" (T "Mở RAM GUI" "Opened RAM GUI") $cGreen
-                } else {
-                    if (-not $ramTrayPath -or -not (Test-Path -LiteralPath $ramTrayPath)) {
-                        $ramTrayPath = Get-RamTrayPathFromLink
-                    }
-                    if ($ramTrayPath -and (Test-Path -LiteralPath $ramTrayPath)) {
-                        if ($ramTrayPath -match '\.exe$') {
-                            Start-Process -FilePath $ramTrayPath -ArgumentList "-gui_direct"
-                        } else {
-                            Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$ramTrayPath`"" -WindowStyle Hidden
-                        }
-                        Write-RightLog "OUT" (T "Đã mở Giao diện Quản lý RAM!" "Opened RAM Manager GUI window!") $cGreen
-                        Set-Activity "OK" (T "Mở RAM GUI" "Opened RAM GUI") $cGreen
-
-                        $swWait = [System.Diagnostics.Stopwatch]::StartNew()
-                        while ($swWait.ElapsedMilliseconds -lt 2500) {
-                            Start-Sleep -Milliseconds 80
-                            if (Test-WcaoRamMutexRunning) {
-                                Start-Sleep -Milliseconds 60
-                                break
-                            }
-                        }
-                    } else {
-                        Write-RightLog "WARN" (T "Chưa tìm thấy tệp WCaO_RAM!" "WCaO_RAM not found!") $cYellow
-                    }
-                }
-                continue
-            }
-
-            if ($opt -eq '1') {
-                $chosenPath = Prompt-SaveRamTrayPath $ramTrayPath
-                if ($chosenPath) {
-                    New-RamTrayScriptFile $chosenPath
-                    Update-WcaoLinkRegistry -ramTrayPath $chosenPath
-                    $ramTrayPath = $chosenPath
-                    Write-RightLog "OUT" (T "Đã thiết lập tệp WCaO_RAM tại $chosenPath" "Configured WCaO_RAM at $chosenPath") $cGreen
-                    Set-Activity "OK" (T "Đã tạo Quản lý RAM" "Created RAM Manager") $cGreen
-                } else {
-                    Write-RightLog "IN" (T "Đã hủy tạo tệp Quản lý RAM." "Cancelled RAM Manager creation.") $cDim
-                }
-                $needRedraw = $true
-            } elseif ($opt -eq '2') {
-                if ($ramTrayPath -eq "$script:scriptDir\WCaO_RAM\WCaO_RAM.exe" -or $ramTrayPath -eq "$script:scriptDir\WCaO_RAM.exe" -or $ramTrayPath -eq "$script:scriptDir\WCaO_RAM.bat") {
-                    Write-RightLog "INFO" (T "Tệp WCaO_RAM đang ở thư mục gốc ứng dụng ($ramTrayPath)" "WCaO_RAM is at root directory ($ramTrayPath)") $cLightCyan
-                    continue
-                }
-                if ($isRunning) {
-                    Stop-WcaoRamGracefully
-                }
-                if (Test-Path $ramTrayPath) {
-                    Remove-Item -Path $ramTrayPath -Force -ErrorAction SilentlyContinue
-                    Write-RightLog "OUT" (T "Đã xóa tệp WCaO_RAM tại $ramTrayPath" "Deleted WCaO_RAM at $ramTrayPath") $cYellow
-                    Set-Activity "OK" (T "Đã xóa Quản lý RAM" "Deleted RAM Manager") $cYellow
-                }
-                Start-Sleep -Milliseconds 100
-            } elseif ($opt -eq '3') {
-                if ($isRunning) {
-                    Write-RightLog "WARN" (T "Quản lý RAM đang chạy rồi$(if ($runningPid) { " (PID: $runningPid)" })" "RAM Manager already running$(if ($runningPid) { " (PID: $runningPid)" })") $cYellow
-                } else {
-                    if (-not (Test-Path $ramTrayPath)) {
-                        Write-RightLog "IN" (T "Chưa có tệp WCaO_RAM! Vui lòng chọn nơi lưu tệp..." "WCaO_RAM missing! Please select destination...") $cYellow
-                        $chosenPath = Prompt-SaveRamTrayPath $ramTrayPath
-                        if ($chosenPath) {
-                            New-RamTrayScriptFile $chosenPath
-                            Update-WcaoLinkRegistry -ramTrayPath $chosenPath
-                            $ramTrayPath = $chosenPath
-                        } else {
-                            Write-RightLog "IN" (T "Đã hủy khởi chạy RAM Tray." "Cancelled RAM Tray start.") $cDim
-                            continue
-                        }
-                        $needRedraw = $true
-                    }
-                    if ($ramTrayPath -match '\.exe$') {
-                        Start-Process -FilePath $ramTrayPath -ArgumentList "-tray_direct"
-                    } else {
-                        Start-Process -FilePath "cmd.exe" -ArgumentList "/c `"$ramTrayPath`" -tray" -WindowStyle Hidden
-                    }
-                    Write-RightLog "OUT" (T "Đã khởi chạy Quản lý RAM ngầm dưới Khay hệ thống!" "Started WCaO_RAM Tray in background") $cGreen
-                    Set-Activity "OK" (T "Đang chạy RAM Tray" "Running RAM Tray") $cGreen
-
-                    $swWait = [System.Diagnostics.Stopwatch]::StartNew()
-                    while ($swWait.ElapsedMilliseconds -lt 2500) {
-                        Start-Sleep -Milliseconds 80
-                        if (Test-WcaoRamMutexRunning) {
-                            Start-Sleep -Milliseconds 60
-                            break
-                        }
-                    }
-                }
-            } elseif ($opt -eq '4') {
-                if ($isRunning) {
-                    Stop-WcaoRamGracefully
-                    Write-RightLog "OUT" (T "Đã dừng tiến trình Quản lý RAM$(if ($runningPid) { " (PID: $runningPid)" })!" "Stopped WCaO_RAM process$(if ($runningPid) { " (PID: $runningPid)" })!") $cGreen
-                    Set-Activity "OK" (T "Đã dừng RAM Tray" "Stopped RAM Tray") $cGreen
-                } else {
-                    Write-RightLog "WARN" (T "Tiến trình Quản lý RAM chưa chạy." "RAM Manager process not running.") $cYellow
-                }
-
-                $swWait = [System.Diagnostics.Stopwatch]::StartNew()
-                while ($swWait.ElapsedMilliseconds -lt 1500) {
-                    Start-Sleep -Milliseconds 80
-                    if (-not (Test-WcaoRamMutexRunning)) { break }
-                }
-            } elseif ($opt -eq '5') {
-                if ($isAutostart) {
-                    if (Test-Path $startupPath) {
-                        Remove-Item -Path $startupPath -Force -ErrorAction SilentlyContinue
-                    }
-                    try {
-                        Start-Process -FilePath "$env:SystemRoot\System32\schtasks.exe" -ArgumentList "/delete /tn `"WCaO_RAM_Daemon`" /f" -WindowStyle Hidden -Wait -ErrorAction SilentlyContinue
-                    } catch {}
-                    Write-RightLog "OUT" (T "Đã TẮT tự khởi động cùng Windows!" "Disabled Autostart for WCaO_RAM") $cYellow
-                    Set-Activity "OK" (T "Tắt khởi động cùng Win" "Autostart Disabled") $cYellow
-                } else {
-                    if (-not (Test-Path $ramTrayPath)) {
-                        Write-RightLog "IN" (T "Chưa có file WCaO_RAM! Vui lòng chọn nơi lưu file..." "WCaO_RAM missing! Please select destination...") $cYellow
-                        $chosenPath = Prompt-SaveRamTrayPath $ramTrayPath
-                        if ($chosenPath) {
-                            New-RamTrayScriptFile $chosenPath
-                            Update-WcaoLinkRegistry -ramTrayPath $chosenPath
-                            $ramTrayPath = $chosenPath
-                        } else {
-                            Write-RightLog "IN" (T "Đã hủy cài đặt khởi động cùng Win." "Cancelled autostart setup.") $cDim
-                            continue
-                        }
-                        $needRedraw = $true
-                    }
-                    $wsh = New-Object -ComObject WScript.Shell
-                    $sc = $wsh.CreateShortcut($startupPath)
-                    $sc.TargetPath = $ramTrayPath
-                    $sc.Arguments = "-tray"
-                    $sc.WorkingDirectory = Split-Path $ramTrayPath
-                    $sc.WindowStyle = 7
-                    $sc.Description = "WCaO RAM Manager Tray Daemon"
-                    $sc.Save()
-                    Write-RightLog "OUT" (T "Đã BẬT tự khởi động cùng Windows!" "Enabled Autostart for WCaO_RAM") $cGreen
-                    Set-Activity "OK" (T "Bật khởi động cùng Win" "Autostart Enabled") $cGreen
-                }
+            Invoke-ScriptWithSpinner {
+                Start-Sleep -Seconds 1
+                Start-Process explorer.exe
+            } $msgExpRestart $cYellow | Out-Null
+            if ($script:lastTaskCancelled) {
+                Start-Process explorer.exe
+                $expCancelled = $true
             }
         }
     } finally {
-        $global:onLanguageChanged = $null
+        Exit-BatchTask
     }
-}
-
-
-# --- [4.4] Restart Windows Explorer ---
-function Invoke-RestartExplorer() {
-    Write-DebugLog "&&" "[4.4] Invoking Restart Windows Explorer..."
-    Start-ActionView "KHỞI ĐỘNG EXPLORER" $cCyan "RESTART EXPLORER"
-    $ans = Wait-SingleKey (T "Khởi động lại Windows Explorer ngay?" "Restart Windows Explorer now?") @('Y','N')
-    if ($ans -ne "Y") { return }
-    Write-RightLog "IN" (T "Đang khởi động lại Windows Explorer..." "Restarting Windows Explorer...") $cYellow
-    Write-LeftConsole (T " [>>] Đang khởi động lại Explorer..." " [>>] Restarting Explorer...") $cYellow
-    Run-And-LogCommand "taskkill" "/f /im explorer.exe" | Out-Null
-    Start-Sleep -Seconds 1
-    Start-Process explorer.exe
-    Write-LeftConsole (T " [OK] Đã khởi động lại Explorer." " [OK] Explorer restarted.") $cGreen
+    if ($expCancelled) {
+        Set-Activity "!" (T "Đã dừng: Khởi động lại Explorer" "Stopped: Restart Explorer") $cYellow
+        Wait-LeftReturn
+        return
+    }
+    Update-LeftConsoleLine (T " [OK] Đã khởi động lại Explorer." " [OK] Explorer restarted.") $cGreen
     Write-RightLog "OUT" (T "Đã hoàn tất khởi động lại Windows Explorer." "Windows Explorer restarted successfully.") $cGreen
     Set-Activity "OK" (T "Hoàn thành: Khởi động lại Explorer" "Done: Restart Explorer") $cGreen
     Wait-LeftReturn
 }
 
-# --- [4.5] Network, DNS & Wi-Fi Center ---
+# --- [4.4] Network, DNS & Wi-Fi Center ---
 function Invoke-NetworkCenter() {
-    Write-DebugLog "&&" "[4.5] Invoking Network, DNS & Wi-Fi Center..."
+    Write-DebugLog "&&" "[4.4] Invoking Network, DNS & Wi-Fi Center..."
     Start-ActionView "MẠNG & WI-FI" $cCyan "NETWORK & WI-FI"
     Write-RightLog "IN" (T "Đang mở Trung tâm Mạng, DNS & Wi-Fi..." "Opening Network, DNS & Wi-Fi Center...") $cYellow
 
@@ -5897,6 +5865,7 @@ function Invoke-NetworkCenter() {
     $script:netCenterAdapter = $null
     $script:isV4Enabled = $true
     $script:isV6Enabled = $false
+    $script:adapterLoading = $true
     $script:netAdapterResult = $null
     $script:wanResult = $null
     $script:wifiResult = $null
@@ -5973,7 +5942,7 @@ function Invoke-NetworkCenter() {
         RawCopyVal = ""
     })
 
-    # Task 1: Local Adapter Information Async
+    # Task 1: Local Adapter Information Async (Lightweight .NET NetworkInterface - zero CIM/WMI overhead)
     $adapterScanCode = @'
 $res = [PSCustomObject]@{
     Adapter  = $null
@@ -5986,43 +5955,59 @@ $res = [PSCustomObject]@{
     DNS_V6   = ""
 }
 try {
-    $upAdapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
-    if ($upAdapters.Count -gt 0) {
-        $adapterObj = $upAdapters | Where-Object { $_.InterfaceAlias -match 'Wi-Fi|Wireless|Ethernet|LAN' } | Select-Object -First 1
-        if (-not $adapterObj) { $adapterObj = $upAdapters[0] }
+    $allNics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+    $upNics = @($allNics | Where-Object {
+        $_.OperationalStatus -eq [System.Net.NetworkInformation.OperationalStatus]::Up -and
+        $_.NetworkInterfaceType -ne [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback -and
+        $_.NetworkInterfaceType -ne [System.Net.NetworkInformation.NetworkInterfaceType]::Tunnel
+    })
+    if ($upNics.Count -gt 0) {
+        $adapterObj = $upNics | Where-Object {
+            $_.Name -notmatch 'vEthernet|WSL|Hyper-V|VMware|VirtualBox|Tailscale|ZeroTier|WireGuard|OpenVPN' -and
+            ($_.NetworkInterfaceType -eq 'Wireless80211' -or $_.NetworkInterfaceType -eq 'Ethernet' -or $_.NetworkInterfaceType -eq 'GigabitEthernet' -or $_.Name -match 'Wi-Fi|Wireless|Ethernet|LAN') -and
+            ($_.GetIPProperties().GatewayAddresses.Count -gt 0)
+        } | Select-Object -First 1
+        if (-not $adapterObj) {
+            $adapterObj = $upNics | Where-Object { $_.Name -match 'Wi-Fi|Wireless|Ethernet|LAN' } | Select-Object -First 1
+        }
+        if (-not $adapterObj) { $adapterObj = $upNics[0] }
         $res.Adapter = $adapterObj.Name
 
-        $v6Bind = Get-NetAdapterBinding -Name $res.Adapter -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
-        $res.IsV6 = ($v6Bind.Enabled -eq $true)
-        $v4Bind = Get-NetAdapterBinding -Name $res.Adapter -ComponentID ms_tcpip -ErrorAction SilentlyContinue
-        $res.IsV4 = ($v4Bind.Enabled -eq $true)
+        $ipProps = $adapterObj.GetIPProperties()
+        $res.IsV4 = $false
+        try { $null = $ipProps.GetIPv4Properties(); $res.IsV4 = $true } catch {
+            try { $res.IsV4 = $adapterObj.Supports([System.Net.NetworkInformation.NetworkInterfaceComponent]::IPv4) } catch {}
+        }
+        $res.IsV6 = $false
+        try { $null = $ipProps.GetIPv6Properties(); $res.IsV6 = $true } catch {
+            try { $res.IsV6 = $adapterObj.Supports([System.Net.NetworkInformation.NetworkInterfaceComponent]::IPv6) } catch {}
+        }
 
-        $ipConf = Get-NetIPConfiguration -InterfaceAlias $res.Adapter -ErrorAction SilentlyContinue
-        if ($ipConf) {
-            if ($ipConf.IPv4Address) {
-                $res.LAN_V4 = ($ipConf.IPv4Address.IPAddress -join ', ')
-            }
-            if ($res.IsV6 -and $ipConf.IPv6Address) {
-                $globV6 = @($ipConf.IPv6Address | Where-Object { $_.IPAddress -notlike 'fe80:*' } | Select-Object -ExpandProperty IPAddress)
-                if ($globV6.Count -gt 0) { $res.Local_V6 = ($globV6 -join ', ') } else { $res.Local_V6 = ($ipConf.IPv6Address.IPAddress -join ', ') }
-            }
-            if ($ipConf.IPv4DefaultGateway) {
-                $res.Gateway = ($ipConf.IPv4DefaultGateway.NextHop -join ', ')
-            } elseif ($ipConf.IPv6DefaultGateway) {
-                $res.Gateway = ($ipConf.IPv6DefaultGateway.NextHop -join ', ')
-            }
+        $v4Addrs = @($ipProps.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | ForEach-Object { $_.Address.IPAddressToString })
+        if ($v4Addrs.Count -gt 0) { $res.LAN_V4 = ($v4Addrs -join ', ') }
 
-            $rawDnsV4 = (Get-DnsClientServerAddress -InterfaceAlias $res.Adapter -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses
-            if ($rawDnsV4 -and $rawDnsV4.Count -gt 0) {
-                $res.DNS_V4 = (($rawDnsV4 | Select-Object -Unique) -join ', ')
+        if ($res.IsV6) {
+            $v6All = @($ipProps.UnicastAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 } | ForEach-Object { $_.Address.IPAddressToString -replace '%\d+$','' })
+            if ($v6All.Count -gt 0) {
+                $globV6 = @($v6All | Where-Object { $_ -notlike 'fe80:*' })
+                $res.Local_V6 = if ($globV6.Count -gt 0) { $globV6 -join ', ' } else { $v6All -join ', ' }
             }
+        }
 
-            if ($res.IsV6) {
-                $rawDnsV6 = (Get-DnsClientServerAddress -InterfaceAlias $res.Adapter -AddressFamily IPv6 -ErrorAction SilentlyContinue).ServerAddresses
-                if ($rawDnsV6 -and $rawDnsV6.Count -gt 0) {
-                    $res.DNS_V6 = (($rawDnsV6 | Select-Object -Unique) -join ', ')
-                }
-            }
+        $gwV4 = @($ipProps.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | ForEach-Object { $_.Address.IPAddressToString })
+        if ($gwV4.Count -gt 0) {
+            $res.Gateway = ($gwV4 -join ', ')
+        } else {
+            $gwV6 = @($ipProps.GatewayAddresses | Where-Object { $_.Address.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 } | ForEach-Object { $_.Address.IPAddressToString -replace '%\d+$','' })
+            if ($gwV6.Count -gt 0) { $res.Gateway = ($gwV6 -join ', ') }
+        }
+
+        $dnsV4 = @($ipProps.DnsAddresses | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | ForEach-Object { $_.IPAddressToString } | Select-Object -Unique)
+        if ($dnsV4.Count -gt 0) { $res.DNS_V4 = ($dnsV4 -join ', ') }
+
+        if ($res.IsV6) {
+            $dnsV6 = @($ipProps.DnsAddresses | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 } | ForEach-Object { $_.IPAddressToString -replace '%\d+$','' } | Select-Object -Unique)
+            if ($dnsV6.Count -gt 0) { $res.DNS_V6 = ($dnsV6 -join ', ') }
         }
     }
 } catch {}
@@ -6032,14 +6017,102 @@ return $res
     $null = $psAdapter.AddScript($adapterScanCode)
     $asyncAdapter = $psAdapter.BeginInvoke()
 
-    # Task 2: Public WAN IP Async
-    $wanCode = '$services = @("http://api.ipify.org", "http://icanhazip.com", "http://ipinfo.io/ip"); foreach ($srv in $services) { try { $req = [System.Net.HttpWebRequest]::Create($srv); $req.Timeout = 2500; $resp = $req.GetResponse(); $stream = $resp.GetResponseStream(); $reader = New-Object System.IO.StreamReader($stream); $ip = $reader.ReadToEnd().Trim(); $reader.Close(); $resp.Close(); if ($ip) { return $ip } } catch {} }; return "N/A"'
+    # Task 2: Public WAN IP Async (Hard 2.8s total timeout using BeginGetResponse)
+    $wanCode = @'
+try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 -bor [System.Net.SecurityProtocolType]::Tls13 } catch { try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 } catch {} }
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$services = @("https://api.ipify.org", "https://icanhazip.com")
+foreach ($srv in $services) {
+    $rem = 2800 - [int]$sw.ElapsedMilliseconds
+    if ($rem -le 200) { break }
+    $req = $null; $resp = $null; $reader = $null
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($srv)
+        $req.Timeout = [math]::Min(2500, $rem)
+        $req.ReadWriteTimeout = [math]::Min(2500, $rem)
+        $ar = $req.BeginGetResponse($null, $null)
+        if (-not $ar.AsyncWaitHandle.WaitOne([math]::Min(2500, $rem))) {
+            try { $req.Abort() } catch {}
+            continue
+        }
+        $resp = $req.EndGetResponse($ar)
+        $stream = $resp.GetResponseStream()
+        $reader = New-Object System.IO.StreamReader($stream)
+        $ip = $reader.ReadToEnd().Trim()
+        if ($ip -and $ip -match '^[0-9a-fA-F\.:]{3,45}$') { return $ip }
+    } catch {
+        try { if ($req) { $req.Abort() } } catch {}
+    } finally {
+        if ($reader) { try { $reader.Close() } catch {} }
+        if ($resp) { try { $resp.Close() } catch {} }
+    }
+}
+return "N/A"
+'@
     $psWan = [powershell]::Create()
     $null = $psWan.AddScript($wanCode)
     $asyncWan = $psWan.BeginInvoke()
 
-    # Task 3: Wi-Fi Password / Ethernet Profile Async
-    $wifiCode = '$res = [PSCustomObject]@{ Type = "NONE"; SSID = ""; Pass = "" }; try { $iface = netsh wlan show interfaces 2>$null; $prof = $iface | Select-String -Pattern "^\s*(?:Profile|Hồ sơ|SSID)\s*:\s*(.+)$"; if ($prof) { $ssid = $prof.Matches[0].Groups[1].Value.Trim(); $res.Type = "WIFI"; $res.SSID = $ssid; $key = (netsh wlan show profile name="$ssid" key=clear 2>$null) | Select-String -Pattern "^\s*(?:Key Content|Nội dung khóa|Nội dung khoá)\s*:\s*(.+)$"; if ($key) { $res.Pass = $key.Matches[0].Groups[1].Value.Trim() }; return $res } } catch {}; try { $eth = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Up" -and $_.InterfaceAlias -match "Ethernet|LAN" }; if (-not $eth) { $eth = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq "Up" } }; if ($eth) { $res.Type = "ETHERNET"; $res.SSID = $eth[0].Name; return $res } } catch {}; return $res'
+    # Task 3: Wi-Fi Password / Ethernet Profile Async (Skip netsh if no Wi-Fi NIC is Up; hard 2.5s process timeout)
+    $wifiCode = @'
+$res = [PSCustomObject]@{ Type = "NONE"; SSID = ""; Pass = "" }
+function Local:Run-NetshTimeout([string]$netshArgs, [int]$timeoutMs = 2500) {
+    $p = $null
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "netsh"
+        $psi.Arguments = $netshArgs
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $outTask = $p.StandardOutput.ReadToEndAsync()
+        if (-not $p.WaitForExit($timeoutMs)) {
+            try { $p.Kill() } catch {}
+            return ""
+        }
+        $null = $outTask.Wait(300)
+        return $outTask.Result
+    } catch { return "" }
+    finally { if ($p) { try { $p.Dispose() } catch {} } }
+}
+try {
+    $allNics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+    $upNics = @($allNics | Where-Object {
+        $_.OperationalStatus -eq [System.Net.NetworkInformation.OperationalStatus]::Up -and
+        $_.NetworkInterfaceType -ne [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback -and
+        $_.NetworkInterfaceType -ne [System.Net.NetworkInformation.NetworkInterfaceType]::Tunnel
+    })
+    $wifiNic = $upNics | Where-Object { $_.NetworkInterfaceType -eq [System.Net.NetworkInformation.NetworkInterfaceType]::Wireless80211 } | Select-Object -First 1
+    if ($wifiNic) {
+        $ifaceOut = Run-NetshTimeout "wlan show interfaces" 2500
+        $profMatch = [regex]::Match($ifaceOut, '(?m)^\s*(?:Profile|Hồ sơ|SSID)\s*:\s*(.+)$')
+        if ($profMatch.Success) {
+            $ssid = $profMatch.Groups[1].Value.Trim()
+            if ($ssid) {
+                $res.Type = "WIFI"
+                $res.SSID = $ssid
+                $profOut = Run-NetshTimeout "wlan show profile name=`"$ssid`" key=clear" 2500
+                $keyMatch = [regex]::Match($profOut, '(?m)^\s*(?:Key Content|Nội dung khóa|Nội dung khoá)\s*:\s*(.+)$')
+                if ($keyMatch.Success) { $res.Pass = $keyMatch.Groups[1].Value.Trim() }
+                return $res
+            }
+        }
+    }
+    $eth = $upNics | Where-Object {
+        $_.Name -notmatch 'vEthernet|WSL|Hyper-V|VMware|VirtualBox' -and
+        ($_.NetworkInterfaceType -eq 'Ethernet' -or $_.NetworkInterfaceType -eq 'GigabitEthernet' -or $_.Name -match 'Ethernet|LAN')
+    } | Select-Object -First 1
+    if (-not $eth) { $eth = $upNics | Select-Object -First 1 }
+    if ($eth) {
+        $res.Type = "ETHERNET"
+        $res.SSID = $eth.Name
+        return $res
+    }
+} catch {}
+return $res
+'@
     $psWifi = [powershell]::Create()
     $null = $psWifi.AddScript($wifiCode)
     $asyncWifi = $psWifi.BeginInvoke()
@@ -6148,16 +6221,17 @@ return $res
         if ($script:wifiResult) {
             $wf = $script:wifiResult
             if ($wf.Type -eq "WIFI") {
+                $passLbl = if ($isVi) { "MK:" } else { "Pass:" }
                 if ($wf.Pass) {
                     if ($global:expertMode) {
-                        $netItems[6].Value = "SSID: $($wf.SSID) | Pass: $($wf.Pass)"
+                        $netItems[6].Value = "SSID: $($wf.SSID) | $passLbl $($wf.Pass)"
                         $netItems[6].RawCopyVal = $wf.Pass
                     } else {
-                        $netItems[6].Value = "SSID: $($wf.SSID) | Pass: [••••••••]"
+                        $netItems[6].Value = "SSID: $($wf.SSID) | $passLbl [••••••••]"
                         $netItems[6].RawCopyVal = ""
                     }
                 } else {
-                    $netItems[6].Value = if ($isVi) { "SSID: $($wf.SSID) (Mạng mở - Không pass)" } else { "SSID: $($wf.SSID) (Open network - No pass)" }
+                    $netItems[6].Value = if ($isVi) { "SSID: $($wf.SSID) (Mạng mở - Không MK)" } else { "SSID: $($wf.SSID) (Open network - No pass)" }
                     $netItems[6].RawCopyVal = $wf.SSID
                 }
             } elseif ($wf.Type -eq "ETHERNET") {
@@ -6175,93 +6249,85 @@ return $res
 
     Update-NetworkStrings
 
-    # --- 3. Custom Renderer ---
-    function Local:Render-NetworkView() {
-        Get-TermSize
+    # --- 3. Custom Incremental Renderer ---
+    function Local:Render-NetworkRow($dataIdx) {
         $script:netLeftH = [math]::Max(5, $script:termH - 4)
-        $isVi = ($global:selectedLang -eq "Vietnamese")
         $pageSize = [math]::Min($netItems.Count, $script:netLeftH - 8)
-        $maxVert = [math]::Max(0, $netItems.Count - $pageSize)
-        if ($vertOffset -gt $maxVert) { $vertOffset = $maxVert; Set-Variable -Name vertOffset -Value $maxVert -Scope 1 }
-        if ($vertOffset -lt 0) { $vertOffset = 0; Set-Variable -Name vertOffset -Value 0 -Scope 1 }
+        $visIdx = $dataIdx - $vertOffset
+        if ($visIdx -lt 0 -or $visIdx -ge $pageSize -or $dataIdx -lt 0 -or $dataIdx -ge $netItems.Count) { return }
 
+        $isVi = ($global:selectedLang -eq "Vietnamese")
         $valCols = 25
         $width = 38
+        $rowY = 5 + $visIdx
+        Set-CursorPos 2 $rowY
 
-        for ($i = 0; $i -lt $pageSize; $i++) {
-            $dataIdx = $vertOffset + $i
-            $rowY = 5 + $i
-            Set-CursorPos 2 $rowY
+        $item = $netItems[$dataIdx]
+        $isHoverRow = ($hoverIdx -eq $dataIdx -and -not ($dataIdx -eq 0 -and $hoverToggle))
+        $isFlashRow = ($flashIdx -eq $dataIdx)
+        $valStr = [string]$item.Value
+        $valSlice = Get-HorizSlice $valStr $horizOffset $valCols
 
-            if ($dataIdx -lt $netItems.Count) {
-                $item = $netItems[$dataIdx]
-                $isHoverRow = ($hoverIdx -eq $dataIdx -and -not ($dataIdx -eq 0 -and $hoverToggle))
-                $isFlashRow = ($flashIdx -eq $dataIdx)
-
-                $valStr = [string]$item.Value
-                $valSlice = Get-HorizSlice $valStr $horizOffset $valCols
-
-                if ($item.IsV6Row) {
-                    $spChar = $spChars[$spinIdx % $spChars.Count]
-                    $togText = if ($script:isV6Toggling) {
-                        "[ $spChar]"
-                    } elseif ($script:isV6Enabled) {
-                        "[ON]"
-                    } else {
-                        "[OFF]"
-                    }
-
-                    $togStyle = if ($script:isV6Toggling) {
-                        "$cYellow$togText$cReset"
-                    } elseif ($hoverToggle) {
-                        if ($script:isV6Enabled) { "$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$togText$cReset" }
-                        else { "$ESC[48;2;120;30;30m$ESC[38;2;255;160;160m$togText$cReset" }
-                    } else {
-                        if ($script:isV6Enabled) { "$cGreen$togText$cReset" } else { "$cRed$togText$cReset" }
-                    }
-
-                    $pre = " IPv6 : "
-                    $plainLen = $togText.Length + $pre.Length + $valSlice.Length
-                    $padSpaces = " " * [math]::Max(0, $width - $plainLen)
-
-                    if ($isFlashRow) {
-                        $full = "$pre$valSlice$padSpaces"
-                        Write-Host "$togStyle$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$full$cReset" -NoNewline
-                    } elseif ($isHoverRow) {
-                        $full = "$pre$valSlice$padSpaces"
-                        Write-Host "$togStyle$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$full$cReset" -NoNewline
-                    } else {
-                        $vCol = if ($item.IsLoading) { $cYellow } elseif ($script:isV6Enabled) { $cWhite } else { $cDim }
-                        Write-Host "$togStyle$cCyan$pre$cReset$vCol$valSlice$cReset$padSpaces" -NoNewline
-                    }
-                } else {
-                    $pre = "  " + $item.PrefixTag
-                    $plainLen = $pre.Length + $valSlice.Length
-                    $padSpaces = " " * [math]::Max(0, $width - $plainLen)
-
-                    if ($isFlashRow) {
-                        $full = "$pre$valSlice$padSpaces"
-                        Write-Host ("$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m" + $full + "$cReset") -NoNewline
-                    } elseif ($isHoverRow) {
-                        $full = "$pre$valSlice$padSpaces"
-                        Write-Host ("$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m" + $full + "$cReset") -NoNewline
-                    } else {
-                        $vCol = if ($item.IsLoading) { $cYellow } else { $cWhite }
-                        Write-Host "$cCyan$pre$cReset$vCol$valSlice$cReset$padSpaces" -NoNewline
-                    }
-                }
+        if ($item.IsV6Row) {
+            $spChar = $spChars[$spinIdx % $spChars.Count]
+            $togText = if ($script:adapterLoading) {
+                "[...]"
+            } elseif ($script:isV6Toggling) {
+                "[ $spChar]"
+            } elseif ($script:isV6Enabled) {
+                if ($isVi) { "[BẬT]" } else { "[ON]" }
             } else {
-                Write-Host (" " * $width) -NoNewline
+                if ($isVi) { "[TẮT]" } else { "[OFF]" }
+            }
+
+            $togStyle = if ($script:adapterLoading) {
+                "$cDim$togText$cReset"
+            } elseif ($script:isV6Toggling) {
+                "$cYellow$togText$cReset"
+            } elseif ($hoverToggle) {
+                if ($script:isV6Enabled) { "$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$togText$cReset" }
+                else { "$ESC[48;2;120;30;30m$ESC[38;2;255;160;160m$togText$cReset" }
+            } else {
+                if ($script:isV6Enabled) { "$cGreen$togText$cReset" } else { "$cRed$togText$cReset" }
+            }
+
+            $pre = " IPv6 : "
+            $plainLen = $togText.Length + $pre.Length + $valSlice.Length
+            $padSpaces = " " * [math]::Max(0, $width - $plainLen)
+
+            if ($isFlashRow) {
+                $full = "$pre$valSlice$padSpaces"
+                [Console]::Write("$togStyle$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$full$cReset")
+            } elseif ($isHoverRow) {
+                $full = "$pre$valSlice$padSpaces"
+                [Console]::Write("$togStyle$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$full$cReset")
+            } else {
+                $vCol = if ($item.IsLoading) { $cYellow } elseif ($script:isV6Enabled) { $cWhite } else { $cDim }
+                [Console]::Write("$togStyle$cCyan$pre$cReset$vCol$valSlice$cReset$padSpaces")
+            }
+        } else {
+            $pre = "  " + $item.PrefixTag
+            $plainLen = $pre.Length + $valSlice.Length
+            $padSpaces = " " * [math]::Max(0, $width - $plainLen)
+
+            if ($isFlashRow) {
+                $full = "$pre$valSlice$padSpaces"
+                [Console]::Write("$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$full$cReset")
+            } elseif ($isHoverRow) {
+                $full = "$pre$valSlice$padSpaces"
+                [Console]::Write("$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$full$cReset")
+            } else {
+                $vCol = if ($item.IsLoading) { $cYellow } else { $cWhite }
+                [Console]::Write("$cCyan$pre$cReset$vCol$valSlice$cReset$padSpaces")
             }
         }
+    }
 
-        # Clear gap line above scrollbar
-        $gapY = 5 + $pageSize
-        Set-CursorPos 2 $gapY
-        Write-Host (" " * $width) -NoNewline
-
-        # Horizontal scrollbar (dynamic calculation)
-        $hScrollY = $gapY + 1
+    function Local:Render-HScrollOnly() {
+        $script:netLeftH = [math]::Max(5, $script:termH - 4)
+        $pageSize = [math]::Min($netItems.Count, $script:netLeftH - 8)
+        $hScrollY = 5 + $pageSize + 1
+        $width = 38
         $dynMaxH = Calc-MaxHoriz
         Set-CursorPos 2 $hScrollY
         if ($dynMaxH -gt 0) {
@@ -6273,22 +6339,22 @@ return $res
             $leftTrack = "$cDim" + ($chrLine * $thumbPos) + "$cReset"
             $thumbBlock = "$thumbCol" + ($chrHThumb * 2) + "$cReset"
             $rightTrack = "$cDim" + ($chrLine * ($travel - $thumbPos)) + "$cReset"
-            Write-Host (" " + $leftTrack + $thumbBlock + $rightTrack + " ") -NoNewline
+            [Console]::Write(" " + $leftTrack + $thumbBlock + $rightTrack + " ")
         } else {
-            Write-Host (" " * $width) -NoNewline
+            [Console]::Write((" " * $width))
         }
+    }
 
-        # Clear gap line between scrollbar and Reset button
-        $gapY2 = $hScrollY + 1
-        Set-CursorPos 2 $gapY2
-        Write-Host (" " * $width) -NoNewline
-
-        # Reset Network & DNS Action Button (Row Y = hScrollY + 2)
-        $resetBtnY = $hScrollY + 2
+    function Local:Render-ResetButtonOnly() {
+        $script:netLeftH = [math]::Max(5, $script:termH - 4)
+        $pageSize = [math]::Min($netItems.Count, $script:netLeftH - 8)
+        $resetBtnY = 5 + $pageSize + 3
+        $isVi = ($global:selectedLang -eq "Vietnamese")
+        $width = 38
         Set-CursorPos 2 $resetBtnY
         $chrRef = [char]0x21BA
         $resetTxt = if ($script:confirmResetNet) {
-            if ($isVi) { "[ ⚠️ Xác nhận đặt lại mạng? ]" } else { "[ ⚠️ Confirm Network Reset? ]" }
+            if ($isVi) { "[ ! Xác nhận đặt lại mạng? ]" } else { "[ ! Confirm Network Reset? ]" }
         } else {
             if ($isVi) { "[ $chrRef Đặt lại Mạng & DNS ]" } else { "[ $chrRef Reset Network & DNS ]" }
         }
@@ -6305,41 +6371,80 @@ return $res
         } else {
             "$cPurp$resetTxt$cReset"
         }
-        Write-Host "$padL$btnStyle$padR" -NoNewline
+        [Console]::Write("$padL$btnStyle$padR")
+    }
+
+    function Local:Render-NetworkView() {
+        Get-TermSize
+        $script:netLeftH = [math]::Max(5, $script:termH - 4)
+        $isVi = ($global:selectedLang -eq "Vietnamese")
+        $pageSize = [math]::Min($netItems.Count, $script:netLeftH - 8)
+        $maxVert = [math]::Max(0, $netItems.Count - $pageSize)
+        if ($vertOffset -gt $maxVert) { $vertOffset = $maxVert; Set-Variable -Name vertOffset -Value $maxVert -Scope 1 }
+        if ($vertOffset -lt 0) { $vertOffset = 0; Set-Variable -Name vertOffset -Value 0 -Scope 1 }
+
+        $width = 38
+
+        for ($i = 0; $i -lt $pageSize; $i++) {
+            $dataIdx = $vertOffset + $i
+            if ($dataIdx -lt $netItems.Count) {
+                Render-NetworkRow $dataIdx
+            } else {
+                Set-CursorPos 2 (5 + $i)
+                [Console]::Write((" " * $width))
+            }
+        }
+
+        # Clear gap line above scrollbar
+        $gapY = 5 + $pageSize
+        Set-CursorPos 2 $gapY
+        [Console]::Write((" " * $width))
+
+        # Horizontal scrollbar (dynamic calculation)
+        $hScrollY = $gapY + 1
+        Render-HScrollOnly
+
+        # Clear gap line between scrollbar and Reset button
+        $gapY2 = $hScrollY + 1
+        Set-CursorPos 2 $gapY2
+        [Console]::Write((" " * $width))
+
+        # Reset Network & DNS Action Button (Row Y = hScrollY + 2)
+        $resetBtnY = $hScrollY + 2
+        Render-ResetButtonOnly
 
         # Hints anchored at bottom of box (strictly clamped to 38 cols, no log bleed)
         $hintY = $script:netLeftH
         if ($hintY -gt ($resetBtnY + 1)) {
             Set-CursorPos 2 $hintY
-        $h1 = if ($global:expertMode) {
-            if ($isVi) { "[i] Bấm dòng để sao chép IP/Pass" } else { "[i] Click row to copy IP or Password" }
-        } else {
-            if ($isVi) { "[i] Bấm copy IP | Wi-Fi: Cần Expert" } else { "[i] Click copy IP | Wi-Fi: Expert" }
-        }
-        $plain1 = $script:AnsiRegex.Replace($h1, '')
-        if ($plain1.Length -gt 38) { $h1 = $h1.Substring(0, 38); $plain1 = $plain1.Substring(0, 38) }
-        $pad1 = " " * [math]::Max(0, 38 - $plain1.Length)
-        Write-Host "$cDim$h1$cReset$pad1" -NoNewline
+            $h1 = if ($global:expertMode) {
+                if ($isVi) { "[i] Bấm dòng để sao chép IP/MK" } else { "[i] Click row to copy IP or Password" }
+            } else {
+                if ($isVi) { "[i] Bấm chép IP | Wi-Fi: Chuyên gia" } else { "[i] Click copy IP | Wi-Fi: Expert" }
+            }
+            $plain1 = $script:AnsiRegex.Replace($h1, '')
+            if ($plain1.Length -gt 38) { $h1 = $h1.Substring(0, 38); $plain1 = $plain1.Substring(0, 38) }
+            $pad1 = " " * [math]::Max(0, 38 - $plain1.Length)
+            [Console]::Write("$cDim$h1$cReset$pad1")
 
-        $hintY2 = $script:netLeftH + 1
-        Set-CursorPos 2 $hintY2
-        $h2 = if ($global:expertMode) {
-            if ($isVi) { "[i] Bấm [ON/OFF] để bật/tắt IPv6" } else { "[i] Click [ON/OFF] to toggle IPv6" }
-        } else {
-            if ($isVi) { "[i] Bật [Expert Mode] để cấu hình" } else { "[i] Turn [Expert Mode] ON for Reset" }
-        }
-        $plain2 = $script:AnsiRegex.Replace($h2, '')
-        if ($plain2.Length -gt 38) { $h2 = $h2.Substring(0, 38); $plain2 = $plain2.Substring(0, 38) }
-        $pad2 = " " * [math]::Max(0, 38 - $plain2.Length)
-        Write-Host "$cDim$h2$cReset$pad2" -NoNewline
-
+            $hintY2 = $script:netLeftH + 1
+            Set-CursorPos 2 $hintY2
+            $h2 = if ($global:expertMode) {
+                if ($isVi) { "[i] Bấm [BẬT/TẮT] để đổi IPv6" } else { "[i] Click [ON/OFF] to toggle IPv6" }
+            } else {
+                if ($isVi) { "[i] Bật [Chuyên gia] để đặt lại" } else { "[i] Turn [Expert Mode] ON for Reset" }
+            }
+            $plain2 = $script:AnsiRegex.Replace($h2, '')
+            if ($plain2.Length -gt 38) { $h2 = $h2.Substring(0, 38); $plain2 = $plain2.Substring(0, 38) }
+            $pad2 = " " * [math]::Max(0, 38 - $plain2.Length)
+            [Console]::Write("$cDim$h2$cReset$pad2")
         }
 
         # Clear lines between reset button and bottom hints
         $curY = $resetBtnY + 1
         while ($curY -lt $hintY) {
             Set-CursorPos 2 $curY
-            Write-Host (" " * $width) -NoNewline
+            [Console]::Write((" " * $width))
             $curY++
         }
 
@@ -6360,33 +6465,38 @@ return $res
 
     $wasLeft = $false
     $running = $true
+    $initScanDoneNotified = $false
+    $psNetReset = $null
+    $asyncNetReset = $null
 
     try {
         while ($running) {
             Start-Sleep -Milliseconds 25
 
             # Flash effect timeout
-            if ($flashIdx -ge 0 -and ([Environment]::TickCount - $flashTick) -gt 250) {
+            if ($flashIdx -ge 0 -and [math]::Abs([Environment]::TickCount - $flashTick) -gt 250) {
+                $oldFlash = $flashIdx
                 $flashIdx = -1
-                Render-NetworkView
+                Render-NetworkRow $oldFlash
             }
-            if ($resetFlash -and ([Environment]::TickCount - $resetFlashTick) -gt 350) {
+            if ($resetFlash -and [math]::Abs([Environment]::TickCount - $resetFlashTick) -gt 350) {
                 $resetFlash = $false
-                Render-NetworkView
+                Render-ResetButtonOnly
             }
             # 2-step confirmation timeout (revert after 3.5 seconds)
-            if ($script:confirmResetNet -and ([Environment]::TickCount - $script:confirmResetNetTick) -gt 3500) {
+            if ($script:confirmResetNet -and [math]::Abs([Environment]::TickCount - $script:confirmResetNetTick) -gt 3500) {
                 $script:confirmResetNet = $false
-                Render-NetworkView
+                Render-ResetButtonOnly
             }
 
-            # Check and Update Spinners / Background Tasks
+            # Check and Update Spinners / Background Tasks (incremental row redraws only)
             $nowTick = [Environment]::TickCount
-            if (($nowTick - $lastSpinTick) -ge 70) {
+            if ([math]::Abs($nowTick - $lastSpinTick) -ge 70) {
                 $lastSpinTick = $nowTick
                 $spinIdx++
                 $spChar = $spChars[$spinIdx % $spChars.Count]
-                $needsRedraw = $false
+                $dirtyRows = [System.Collections.Generic.HashSet[int]]::new()
+                $hScrollDirty = $false
 
                 # 0. Check IPv6 Toggle Task
                 if ($asyncV6Toggle -and $asyncV6Toggle.IsCompleted) {
@@ -6411,6 +6521,8 @@ return $res
 
                             # Re-trigger Adapter Scan async to get updated IPv6 addresses
                             $script:netAdapterResult = $null
+                            $script:adapterLoading = $true
+                            $hoverToggle = $false
                             $netItems[0].IsLoading = $true
                             $netItems[5].IsLoading = $true
                             if ($psAdapter) { try { $psAdapter.Dispose() } catch {} }
@@ -6418,22 +6530,88 @@ return $res
                             $null = $psAdapter.AddScript($adapterScanCode)
                             $asyncAdapter = $psAdapter.BeginInvoke()
                         } else {
-                            $errMsg = if ($v6Obj -and $v6Obj.Error) { $v6Obj.Error } else { "Unknown error" }
+                            $errMsg = if ($v6Obj -and $v6Obj.Error) { $v6Obj.Error } else { T "Lỗi không xác định" "Unknown error" }
                             Write-RightLog "ERROR" (T "Lỗi khi đổi IPv6: $errMsg" "Error changing IPv6: $errMsg") $cRed
                             Set-Activity "!" (T "Lỗi đổi IPv6" "IPv6 Error") $cRed
                             $netItems[0].IsLoading = $false
                         }
                     } catch {
                         Write-RightLog "ERROR" (T "Lỗi khi xử lý IPv6: $_" "Error processing IPv6: $_") $cRed
+                        Set-Activity "!" (T "Lỗi đổi IPv6" "IPv6 Error") $cRed
                         $netItems[0].IsLoading = $false
                     }
                     try { $psV6Toggle.Dispose() } catch {}
                     $psV6Toggle = $null
                     $asyncV6Toggle = $null
                     $script:isV6Toggling = $false
-                    $needsRedraw = $true
+                    $script:isTaskRunning = ($null -ne $asyncNetReset)
+                    if (-not (Test-IsAnyTaskRunning)) {
+                        Show-LeftBackButton
+                        Redraw-CurrentActionBox
+                    }
+                    Draw-StatusPane
+                    Draw-FooterBar
+                    [void]$dirtyRows.Add(0)
+                    [void]$dirtyRows.Add(5)
                 } elseif ($script:isV6Toggling) {
-                    $needsRedraw = $true
+                    if ($script:v6TargetAction -eq "DISABLE") {
+                        Set-ActivityBilingual $spChar "Đang tắt IPv6..." "Disabling IPv6..." $cYellow
+                    } else {
+                        Set-ActivityBilingual $spChar "Đang bật IPv6..." "Enabling IPv6..." $cYellow
+                    }
+                    [void]$dirtyRows.Add(0)
+                }
+
+                # 0b. Check Network Reset Async Task
+                if ($asyncNetReset) {
+                    if ($asyncNetReset.IsCompleted) {
+                        try {
+                            $nrRes = $psNetReset.EndInvoke($asyncNetReset)
+                            $nrObj = if ($nrRes -and $nrRes.Count -gt 0) { $nrRes[0] } else { $nrRes }
+                            if ($nrObj -and $nrObj.Success) {
+                                Write-RightLog "OUT" (T "Đã đặt lại Winsock, TCP/IP stack và xóa cache DNS xong." "Winsock, TCP/IP stack reset and DNS flushed.") $cGreen
+                                Set-Activity "OK" (T "Đã đặt lại mạng & DNS" "Network Reset Complete") $cGreen
+                            } else {
+                                $nrErr = if ($nrObj -and $nrObj.Error) { $nrObj.Error } else { T "Lỗi không xác định" "Unknown error" }
+                                Write-RightLog "ERROR" (T "Lỗi khi đặt lại mạng: $nrErr" "Error resetting network: $nrErr") $cRed
+                                Set-Activity "!" (T "Lỗi đặt lại mạng" "Network Reset Error") $cRed
+                            }
+                            try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {}
+
+                            if ($psAdapter) { try { $psAdapter.Stop() } catch {}; try { $psAdapter.Dispose() } catch {} }
+                            $psAdapter = [powershell]::Create()
+                            $null = $psAdapter.AddScript($adapterScanCode)
+                            $asyncAdapter = $psAdapter.BeginInvoke()
+                            $script:netAdapterResult = $null
+                            $script:adapterLoading = $true
+                            $hoverToggle = $false
+                            for ($k = 0; $k -le 5; $k++) {
+                                if ($k -ne 2) {
+                                    $netItems[$k].IsLoading = $true
+                                    [void]$dirtyRows.Add($k)
+                                }
+                            }
+                        } catch {
+                            Write-RightLog "ERROR" (T "Lỗi khi đặt lại mạng: $_" "Error resetting network: $_") $cRed
+                            Set-Activity "!" (T "Lỗi đặt lại mạng" "Network Reset Error") $cRed
+                        } finally {
+                            try { $psNetReset.Dispose() } catch {}
+                            $psNetReset = $null
+                            $asyncNetReset = $null
+                            $script:isTaskRunning = ($script:isV6Toggling -eq $true)
+                            if (-not (Test-IsAnyTaskRunning)) {
+                                Show-LeftBackButton
+                                Redraw-CurrentActionBox
+                            }
+                            Draw-StatusPane
+                            Draw-FooterBar
+                            for ($k = 0; $k -le 5; $k++) {
+                                if ($k -ne 2) { [void]$dirtyRows.Add($k) }
+                            }
+                        }
+                    } else {
+                        Set-ActivityBilingual $spChar "Đang đặt lại mạng..." "Resetting network..." $cYellow
+                    }
                 }
                 # 1. Check Adapter Scan Task
                 if ($asyncAdapter -and $asyncAdapter.IsCompleted) {
@@ -6446,9 +6624,13 @@ return $res
                     try { $psAdapter.Dispose() } catch {}
                     $psAdapter = $null
                     $asyncAdapter = $null
-                    $needsRedraw = $true
-                } elseif ($netItems[0].IsLoading -or $netItems[1].IsLoading -or $netItems[3].IsLoading -or $netItems[4].IsLoading -or $netItems[5].IsLoading) {
-                    $needsRedraw = $true
+                    $script:adapterLoading = $false
+                    foreach ($k in @(0, 1, 3, 4, 5)) { [void]$dirtyRows.Add($k) }
+                    $hScrollDirty = $true
+                } else {
+                    foreach ($k in @(0, 1, 3, 4, 5)) {
+                        if ($netItems[$k].IsLoading) { [void]$dirtyRows.Add($k) }
+                    }
                 }
 
                 # 2. Check WAN task
@@ -6460,28 +6642,41 @@ return $res
                     try { $psWan.Dispose() } catch {}
                     $psWan = $null
                     $asyncWan = $null
-                    $needsRedraw = $true
+                    [void]$dirtyRows.Add(2)
+                    $hScrollDirty = $true
                 } elseif ($netItems[2].IsLoading) {
-                    $needsRedraw = $true
+                    [void]$dirtyRows.Add(2)
                 }
 
                 # 3. Check Wi-Fi task
                 if ($asyncWifi -and $asyncWifi.IsCompleted) {
                     try {
                         $wifiRes = $psWifi.EndInvoke($asyncWifi)
-                        $script:wifiResult = $wifiRes
+                        $script:wifiResult = if ($wifiRes -and $wifiRes.Count -gt 0) { $wifiRes[0] } else { $wifiRes }
                     } catch {}
                     try { $psWifi.Dispose() } catch {}
                     $psWifi = $null
                     $asyncWifi = $null
-                    $needsRedraw = $true
+                    [void]$dirtyRows.Add(6)
+                    $hScrollDirty = $true
                 } elseif ($netItems[6].IsLoading) {
-                    $needsRedraw = $true
+                    [void]$dirtyRows.Add(6)
                 }
 
-                if ($needsRedraw) {
+                # One-shot transition to IDLE when all initial scans finish
+                if (-not $initScanDoneNotified -and -not $netItems[0].IsLoading -and -not $netItems[1].IsLoading -and -not $netItems[2].IsLoading -and -not $netItems[3].IsLoading -and -not $netItems[4].IsLoading -and -not $netItems[5].IsLoading -and -not $netItems[6].IsLoading -and -not $script:isV6Toggling -and -not $asyncNetReset -and -not $script:isTaskRunning) {
+                    $initScanDoneNotified = $true
+                    Set-Activity "IDLE" (T "Sẵn sàng: Mạng & Wi-Fi" "Ready: Network & Wi-Fi") $cLightCyan
+                }
+
+                if ($dirtyRows.Count -gt 0) {
                     Update-NetworkStrings
-                    Render-NetworkView
+                    foreach ($rIdx in $dirtyRows) {
+                        Render-NetworkRow $rIdx
+                    }
+                    if ($hScrollDirty) {
+                        Render-HScrollOnly
+                    }
                 }
             }
 
@@ -6509,6 +6704,10 @@ return $res
                 if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown) {
                     $vk = $rec.KeyEvent.wVirtualKeyCode
                     if ($vk -eq 27) { # ESC
+                        if (Test-IsAnyTaskRunning) {
+                            Write-RightLog "#" (T "Không thể thoát khi tác vụ mạng đang chạy" "Cannot exit while network task is running") $cYellow
+                            continue
+                        }
                         Write-RightLog "$" (T "Đã thoát Trung tâm Mạng & Wi-Fi" "Exited Network Center") $cDim
                         $running = $false
                         break
@@ -6550,7 +6749,7 @@ return $res
                     $isVi = ($global:selectedLang -eq "Vietnamese")
                     $chrRef = [char]0x21BA
                     $resetTxt = if ($script:confirmResetNet) {
-                        if ($isVi) { "[ ⚠️ Xác nhận đặt lại mạng? ]" } else { "[ ⚠️ Confirm Network Reset? ]" }
+                        if ($isVi) { "[ ! Xác nhận đặt lại mạng? ]" } else { "[ ! Confirm Network Reset? ]" }
                     } else {
                         if ($isVi) { "[ $chrRef Đặt lại Mạng & DNS ]" } else { "[ $chrRef Reset Network & DNS ]" }
                     }
@@ -6576,40 +6775,28 @@ return $res
                     if (Process-LogScrollEvents $mEvent) { continue }
 
                     # Global target hover
-                    $target = Get-HoverTarget $posX $posY
-                    if ($target -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $target
-                        if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                        if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                            Draw-RightLogPane
-                        }
-                        if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                                Show-LeftBackButton $target
-                            } else {
-                                Hide-LeftBackButton
-                            }
-                        }
-                    }
+                    Update-GlobalHover $posX $posY | Out-Null
+                    $target = $script:currentHoverTarget
 
                     # Back Button / Breadcrumb click
                     if ($isLeftClick) {
-                        if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
+                        if ($target -eq "BACK_BTN") {
+                            if (Test-IsAnyTaskRunning) {
+                                Write-RightLog "#" (T "Điều hướng bị chặn: Tác vụ đang chạy" "Navigation blocked: Task is running") $cYellow
+                                continue
+                            }
                             Lock-Input 300
                             Write-RightLog "$" (T "Đã thoát Trung tâm Mạng & Wi-Fi" "Exited Network Center") $cDim
                             $running = $false
                             break
                         }
+                        if ($target -eq "ACTIVITY_STOP" -and ($script:isV6Toggling -or $asyncNetReset)) {
+                            Write-RightLog "#" (T "Không thể hủy giữa chừng lệnh hệ thống này" "Cannot cancel this system operation mid-flight") $cYellow
+                            continue
+                        }
                         $gClick = Handle-GlobalClick $posX $posY
                         if ($gClick -and $gClick -ne "NONE") {
-                            if ($gClick -eq "BREADCRUMB_NAV") {
-                                Write-RightLog "$" (T "Thoát qua Breadcrumb" "Exited via Breadcrumb") $cDim
+                            if ($gClick -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav) {
                                 $running = $false
                                 break
                             }
@@ -6648,10 +6835,10 @@ return $res
                     # Reset Button Click (Only when clicked directly inside the button)
                     $onResetBtn = ($posX -ge $btnStartX -and $posX -le $btnEndX -and $posY -eq $resetBtnYCoord)
                     if ($isLeftClick -and $onResetBtn) {
-                        if ($script:isV6Toggling) { continue }
+                        if ($script:isV6Toggling -or $asyncNetReset -or $script:isTaskRunning) { continue }
                         # 1. Permission check: Expert Mode
                         if (-not $global:expertMode) {
-                            Write-RightLog "WARN" (T "Đặt lại Mạng & DNS yêu cầu Chế độ chuyên gia! Vui lòng bật [Expert Mode]." "Resetting Network & DNS requires Expert Mode! Please turn ON [Expert Mode].") $cYellow
+                            Write-RightLog "WARN" (T "Đặt lại Mạng & DNS yêu cầu Chế độ chuyên gia! Vui lòng bật [Chuyên gia]." "Resetting Network & DNS requires Expert Mode! Please turn ON [Expert Mode].") $cYellow
                             Set-Activity "!" (T "Yêu cầu Chế độ chuyên gia" "Expert Mode Required") $cYellow
                             continue
                         }
@@ -6660,13 +6847,17 @@ return $res
                         if (-not $isAdmin) {
                             Write-RightLog "WARN" (T "Đặt lại Mạng & DNS yêu cầu quyền Administrator!" "Resetting Network & DNS requires Administrator privileges!") $cRed
                             Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
-                            if (Require-AdminOrPrompt "ĐẶT LẠI MẠNG & XÓA BỘ NHỚ ĐỆM DNS" "RESET NETWORK & FLUSH DNS") {}
+                            if (-not (Require-AdminOrPrompt "ĐẶT LẠI MẠNG & XÓA BỘ NHỚ ĐỆM DNS" "RESET NETWORK & FLUSH DNS")) {
+                                Start-ActionView "MẠNG & WI-FI" $cCyan "NETWORK & WI-FI" -IdleMode
+                                Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
+                                Render-NetworkView
+                            }
                             continue
                         }
 
                         # 3. Two-step confirmation: Prevent accidental click
                         $nowTick = [Environment]::TickCount
-                        if (-not $script:confirmResetNet -or ($nowTick - $script:confirmResetNetTick) -gt 3500) {
+                        if (-not $script:confirmResetNet -or [math]::Abs($nowTick - $script:confirmResetNetTick) -gt 3500) {
                             $script:confirmResetNet = $true
                             $script:confirmResetNetTick = $nowTick
                             Write-RightLog "WARN" (T "Cảnh báo: Nhấp nút lần nữa trong 3 giây để xác nhận Đặt lại Mạng & DNS." "Warning: Click button again within 3s to confirm Network & DNS Reset.") $cYellow
@@ -6681,31 +6872,28 @@ return $res
                         Render-NetworkView
 
                         Write-RightLog "IN" (T "Đang đặt lại cấu hình mạng & xóa cache DNS..." "Resetting Network & DNS...") $cYellow
-                        Set-Activity "RUN" (T "Đang đặt lại mạng..." "Resetting network...") $cYellow
-                        try {
-                            ipconfig /flushdns | Out-Null
-                            Clear-DnsClientCache
-                            netsh winsock reset | Out-Null
-                            netsh int ip reset | Out-Null
-                            Write-RightLog "OUT" (T "Đã đặt lại Winsock, TCP/IP stack và xóa cache DNS xong." "Winsock, TCP/IP stack reset and DNS flushed.") $cGreen
-                            Set-Activity "OK" (T "Đã đặt lại mạng & DNS" "Network Reset Complete") $cGreen
-                            try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {}
-
-                            # Re-trigger Adapter Scan async
-                            $psAdapter = [powershell]::Create()
-                            $null = $psAdapter.AddScript($adapterScanCode)
-                            $asyncAdapter = $psAdapter.BeginInvoke()
-                            $script:netAdapterResult = $null
-                            for ($k = 0; $k -le 5; $k++) {
-                                if ($k -ne 2) {
-                                    $netItems[$k].IsLoading = $true
-                                }
-                            }
-                            Update-NetworkStrings
-                            Render-NetworkView
-                        } catch {
-                            Write-RightLog "ERROR" (T "Lỗi khi đặt lại mạng: $_" "Error resetting network: $_") $cRed
-                        }
+                        $netResetCode = @'
+$res = [PSCustomObject]@{ Success = $false; Error = "" }
+try {
+    ipconfig /flushdns | Out-Null
+    Clear-DnsClientCache -ErrorAction SilentlyContinue
+    netsh winsock reset | Out-Null
+    netsh int ip reset | Out-Null
+    $res.Success = $true
+} catch {
+    $res.Error = $_.ToString()
+}
+return $res
+'@
+                        if ($psNetReset) { try { $psNetReset.Dispose() } catch {} }
+                        $psNetReset = [powershell]::Create()
+                        $null = $psNetReset.AddScript($netResetCode)
+                        $asyncNetReset = $psNetReset.BeginInvoke()
+                        $script:isTaskRunning = $true
+                        Hide-LeftBackButton
+                        Draw-StatusPane
+                        Draw-FooterBar
+                        Set-ActivityBilingual $spInit "Đang đặt lại mạng..." "Resetting network..." $cYellow
                         continue
                     }
 
@@ -6713,11 +6901,17 @@ return $res
                     $newHover = -1
                     $newToggle = $false
                     $newResetHover = $false
+                    $togLen = if ($script:adapterLoading) { 5 } elseif ($script:isV6Toggling) { 4 } elseif ($script:isV6Enabled) { if ($isVi) { 5 } else { 4 } } else { 5 }
+                    $togEndX = 2 + $togLen - 1
 
                     if ($posX -ge 2 -and $posX -le 39 -and $posY -ge 5 -and $posY -lt (5 + $pageSizeCurrent)) {
                         $newHover = $vertOffset + ($posY - 5)
-                        if ($newHover -eq 0 -and $posX -ge 2 -and $posX -le 7) {
-                            $newToggle = $true
+                        if ($newHover -eq 0 -and $posX -ge 2 -and $posX -le $togEndX) {
+                            if (-not $script:adapterLoading -and -not $script:isV6Toggling) {
+                                $newToggle = $true
+                            } else {
+                                $newHover = -1
+                            }
                         }
                     } elseif ($onHScroll -and $dynMaxH -gt 0) {
                         $newHover = 998
@@ -6726,16 +6920,22 @@ return $res
                     }
 
                     if ($newHover -ne $hoverIdx -or $newToggle -ne $hoverToggle -or $newResetHover -ne $hoverReset) {
+                        $oldHover = $hoverIdx
+                        $oldToggle = $hoverToggle
+                        $oldReset = $hoverReset
                         $hoverIdx = $newHover
                         $hoverToggle = $newToggle
                         $hoverReset = $newResetHover
-                        Render-NetworkView
+                        if ($oldHover -ge 0 -and $oldHover -lt $netItems.Count -and $oldHover -ne $newHover) { Render-NetworkRow $oldHover }
+                        if ($newHover -ge 0 -and $newHover -lt $netItems.Count -and ($oldHover -ne $newHover -or $oldToggle -ne $newToggle)) { Render-NetworkRow $newHover }
+                        if ($oldHover -eq 998 -or $newHover -eq 998) { Render-HScrollOnly }
+                        if ($oldReset -ne $newResetHover) { Render-ResetButtonOnly }
                     }
 
                     # IPv6 ON/OFF Toggle Click
-                    if ($isLeftClick -and $posY -eq 5 -and $vertOffset -eq 0 -and $posX -ge 2 -and $posX -le 7) {
-                        # Strictly block click if already toggling or resetting
-                        if ($script:isV6Toggling -or $resetFlash) {
+                    if ($isLeftClick -and $posY -eq 5 -and $vertOffset -eq 0 -and $posX -ge 2 -and $posX -le $togEndX) {
+                        # Strictly block click if adapter is still loading, toggling, or resetting
+                        if ($script:adapterLoading -or $script:isV6Toggling -or $asyncNetReset -or $script:isTaskRunning -or $resetFlash) {
                             continue
                         }
 
@@ -6748,7 +6948,7 @@ return $res
 
                         # Permission check: Expert Mode
                         if (-not $global:expertMode) {
-                            Write-RightLog "WARN" (T "Bật/Tắt giao thức IPv6 yêu cầu Chế độ chuyên gia! Vui lòng bật [Expert Mode]." "Toggling IPv6 protocol requires Expert Mode! Please enable [Expert Mode].") $cYellow
+                            Write-RightLog "WARN" (T "Bật/Tắt giao thức IPv6 yêu cầu Chế độ chuyên gia! Vui lòng bật [Chuyên gia]." "Toggling IPv6 protocol requires Expert Mode! Please enable [Expert Mode].") $cYellow
                             Set-Activity "!" (T "Yêu cầu Chế độ chuyên gia" "Expert Mode Required") $cYellow
                             continue
                         }
@@ -6757,12 +6957,20 @@ return $res
                         if (-not $isAdmin) {
                             Write-RightLog "WARN" (T "Thay đổi cấu hình card mạng yêu cầu quyền Administrator!" "Modifying network adapter requires Administrator privileges!") $cRed
                             Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
-                            if (Require-AdminOrPrompt "BẬT/TẮT GIAO THỨC IPV6" "TOGGLE IPV6 PROTOCOL") {}
+                            if (-not (Require-AdminOrPrompt "BẬT/TẮT GIAO THỨC IPV6" "TOGGLE IPV6 PROTOCOL")) {
+                                Start-ActionView "MẠNG & WI-FI" $cCyan "NETWORK & WI-FI" -IdleMode
+                                Set-Activity "!" (T "Yêu cầu quyền Admin" "Admin Privileges Required") $cRed
+                                Render-NetworkView
+                            }
                             continue
                         }
 
                         # Lock and start asynchronous toggle with button spinner
                         $script:isV6Toggling = $true
+                        $script:isTaskRunning = $true
+                        Hide-LeftBackButton
+                        Draw-StatusPane
+                        Draw-FooterBar
                         $script:v6TargetAction = if ($script:isV6Enabled) { "DISABLE" } else { "ENABLE" }
                         $netItems[0].IsLoading = $true
 
@@ -6770,9 +6978,12 @@ return $res
                         $targetAct = $script:v6TargetAction
 
                         $logMsg = if ($targetAct -eq "DISABLE") { (T "Đang tắt IPv6 trên card $adName..." "Disabling IPv6 on adapter $adName...") } else { (T "Đang bật IPv6 trên card $adName..." "Enabling IPv6 on adapter $adName...") }
-                        $actMsg = if ($targetAct -eq "DISABLE") { (T "Đang tắt IPv6..." "Disabling IPv6...") } else { (T "Đang bật IPv6..." "Enabling IPv6...") }
                         Write-RightLog "IN" $logMsg $cYellow
-                        Set-Activity "RUN" $actMsg $cYellow
+                        if ($targetAct -eq "DISABLE") {
+                            Set-ActivityBilingual $spInit "Đang tắt IPv6..." "Disabling IPv6..." $cYellow
+                        } else {
+                            Set-ActivityBilingual $spInit "Đang bật IPv6..." "Enabling IPv6..." $cYellow
+                        }
                         Render-NetworkView
 
                         $v6ToggleScript = @'
@@ -6803,7 +7014,7 @@ return $result
 
                         # Wi-Fi Password permission guard: If Expert Mode is OFF, warn user
                         if ($item.Id -eq "WIFI_PASS" -and -not $global:expertMode -and $script:wifiResult -and $script:wifiResult.Pass) {
-                            Write-RightLog "WARN" (T "Xem mật khẩu Wi-Fi yêu cầu Chế độ chuyên gia! Nhấp [ON] ở Expert Mode để bật." "Viewing Wi-Fi password requires Expert Mode! Click [ON] at Expert Mode to enable.") $cYellow
+                            Write-RightLog "WARN" (T "Xem mật khẩu Wi-Fi yêu cầu Chế độ chuyên gia! Nhấp [BẬT] ở Chế độ chuyên gia để bật." "Viewing Wi-Fi password requires Expert Mode! Click [ON] at Expert Mode to enable.") $cYellow
                             Set-Activity "!" (T "Yêu cầu Chế độ chuyên gia" "Expert Mode Required") $cYellow
                             continue
                         }
@@ -6826,10 +7037,14 @@ return $result
             }
         }
     } finally {
-        if ($psAdapter) { try { $psAdapter.Dispose() } catch {} }
-        if ($psWan) { try { $psWan.Dispose() } catch {} }
-        if ($psWifi) { try { $psWifi.Dispose() } catch {} }
-        if ($psV6Toggle) { try { $psV6Toggle.Dispose() } catch {} }
+        if ($psAdapter) { try { $psAdapter.Stop() } catch {}; try { $psAdapter.Dispose() } catch {} }
+        if ($psWan) { try { $psWan.Stop() } catch {}; try { $psWan.Dispose() } catch {} }
+        if ($psWifi) { try { $psWifi.Stop() } catch {}; try { $psWifi.Dispose() } catch {} }
+        if ($psV6Toggle) { try { $psV6Toggle.Stop() } catch {}; try { $psV6Toggle.Dispose() } catch {} }
+        if ($psNetReset) { try { $psNetReset.Stop() } catch {}; try { $psNetReset.Dispose() } catch {} }
+        $script:adapterLoading = $false
+        $script:isTaskRunning = $false
+        $script:stopRequested = $false
         $script:currentHoverTarget = "NONE"
         $script:currentClickTarget = "NONE"
         $global:onLanguageChanged = $null
@@ -6837,20 +7052,22 @@ return $result
         $global:currentActionTitleEn = $null
         $global:currentActionName = $null
         $global:currentActionBorderColor = $null
-        Update-IdleActivity
-        Draw-LeftMenu $false
-        Draw-StatusPane
+        if (-not $script:pendingBreadcrumbNav) {
+            Update-IdleActivity
+            Draw-LeftMenu $false
+            Draw-StatusPane
+        }
     }
 }
 
 function Invoke-ScreenPowerShortcut() {
-    $isVi = ($global:selectedLang -eq "Vietnamese")
+    $saveDialog = $null
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
         $saveDialog = New-Object System.Windows.Forms.SaveFileDialog
         $saveDialog.FileName = "Turn Off Screen.bat"
         $saveDialog.Filter = "Batch Files (*.bat)|*.bat|All Files (*.*)|*.*"
-        $saveDialog.Title = if ($isVi) { "Chọn vị trí lưu lối tắt tắt màn hình" } else { "Save Turn Off Screen Shortcut To..." }
+        $saveDialog.Title = T "Chọn vị trí lưu lối tắt tắt màn hình" "Save Turn Off Screen Shortcut To..."
         $saveDialog.InitialDirectory = [Environment]::GetFolderPath('Desktop')
         if ($saveDialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             $destPath = $saveDialog.FileName
@@ -6868,36 +7085,45 @@ function Invoke-ScreenPowerShortcut() {
                 "} catch {}"
             )
             [System.IO.File]::WriteAllLines($destPath, $batLines, [System.Text.Encoding]::ASCII)
-            Write-LeftConsole (T " [OK] Đã tạo lối tắt tại $destPath" " [OK] Shortcut created at $destPath") $cGreen
             Write-RightLog "OUT" (T "Đã tạo lối tắt tắt màn hình tại $destPath" "Created screen shortcut at $destPath") $cGreen
             Set-Activity "OK" (T "Hoàn thành: Đã tạo lối tắt" "Done: Desktop Shortcut Created") $cGreen
-            Start-Sleep -Milliseconds 800
+            return ([PSCustomObject]@{ Vi = " [OK] Đã tạo lối tắt Desktop."; En = " [OK] Shortcut created on Desktop."; Color = $cGreen })
         } else {
             Write-RightLog "IN" (T "Đã hủy tạo lối tắt." "Shortcut creation cancelled.") $cDim
+            return ([PSCustomObject]@{ Vi = " [i] Đã hủy tạo lối tắt."; En = " [i] Shortcut creation cancelled."; Color = $cYellow })
         }
     } catch {
         Write-RightLog "ERR" (T "Lỗi khi tạo lối tắt: $_" "Error creating shortcut: $_") $cRed
+        return ([PSCustomObject]@{ Vi = " [-] Lỗi khi tạo lối tắt."; En = " [-] Failed creating shortcut."; Color = $cRed })
+    } finally {
+        if ($saveDialog) { try { $saveDialog.Dispose() } catch {} }
     }
 }
 
-# --- [4.6] Screen & Power Tools ---
+# --- [4.5] Screen & Power Tools ---
 function Invoke-ScreenPowerMenu() {
-    Write-DebugLog "&&" "[4.6] Invoking Screen & Power Tools Menu..."
+    Write-DebugLog "&&" "[4.5] Invoking Screen & Power Tools Menu..."
     Write-RightLog "IN" (T "Mở bảng chọn Tắt màn hình" "Opened Turn Off Screen menu") $cWhite
     Write-RightLog "INFO" (T "[i] Chọn [1] để tắt màn hình ngay, [2] để tạo lối tắt ra Màn hình chính" "[i] Press [1] to turn off screen now, [2] to create shortcut") $cLightCyan
+    Start-ActionView "TẮT MÀN HÌNH" $cYellow "TURN OFF SCREEN" -IdleMode
+    $feedback = $null
+
     while ($true) {
-        Start-ActionView "TẮT MÀN HÌNH" $cYellow "TURN OFF SCREEN"
-        Write-LeftConsole (T " [1] Tắt màn hình ngay" " [1] Turn Off Screen Now") $cLightGreen
-        Write-LeftConsole (T " [2] Tạo lối tắt tắt màn hình" " [2] Create Screen Shortcut") $cCyan
+        $menuItems = @(
+            [PSCustomObject]@{ Vi = " [1] Tắt màn hình ngay"; En = " [1] Turn Off Screen Now"; Color = $cLightGreen },
+            [PSCustomObject]@{ Vi = " [2] Tạo lối tắt Desktop"; En = " [2] Create Screen Shortcut"; Color = $cCyan }
+        )
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
 
         $choice = Wait-SingleKey $null @('1', '2', 'Q', 'LANG_CHANGED')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($choice -eq 'LANG_CHANGED') { continue }
         if (-not $choice -or $choice -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
 
         if ($choice -eq '1') {
             Write-RightLog "OUT" (T "Đang tắt màn hình ngay lập tức..." "Turning off screen immediately...") $cYellow
-            Write-LeftConsole ""
-            Write-LeftConsole (T " [*] Đang tắt màn hình ngay lập tức..." " [*] Turning off screen immediately...") $cLightGreen
+            Sync-LeftActionMenu $menuItems ([PSCustomObject]@{ Vi = " [*] Đang tắt màn hình..."; En = " [*] Turning off screen..."; Color = $cLightGreen })
 
             if (-not $script:win32ScreenType) {
                 try {
@@ -6914,8 +7140,9 @@ function Invoke-ScreenPowerMenu() {
             # Screen wakes up on user activity
             Set-Activity "OK" (T "Đã tắt màn hình ngay lập tức" "Screen turned off immediately") $cGreen
             Write-RightLog "OUT" (T "Màn hình đã bật lại sau khi tắt" "Screen woke up after turn-off") $cGreen
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã gửi lệnh tắt màn hình."; En = " [OK] Screen turned off."; Color = $cGreen }
         } elseif ($choice -eq '2') {
-            Invoke-ScreenPowerShortcut
+            $feedback = Invoke-ScreenPowerShortcut
         }
     }
 }
@@ -6929,31 +7156,48 @@ function Invoke-ClearWinUpdate($autoMode = $false) {
     if (-not (Require-AdminOrPrompt "XÓA BỘ ĐỆM WINDOWS UPDATE" "CLEAR WINDOWS UPDATE CACHE")) { return }
     Start-ActionView "XÓA BỘ ĐỆM WINDOWS UPDATE" $cPurp "CLEAR WINDOWS UPDATE CACHE"
 
-    Write-LeftConsoleProgress (T "Đang dừng dịch vụ cập nhật..." "Stopping update services...") $cYellow
-    Run-And-LogCommand "net" "stop wuauserv /y" | Out-Null
-    Run-And-LogCommand "net" "stop bits" | Out-Null
-    Run-And-LogCommand "net" "stop cryptsvc" | Out-Null
-    Start-Sleep -Seconds 1
-    Update-LeftConsoleLine (T " [OK] Đã dừng dịch vụ cập nhật." " [OK] Update services stopped.") $cGreen
+    $wasCancelled = $false
+    Enter-BatchTask
+    try {
+        try {
+            Write-LeftConsoleProgress (T "Đang dừng dịch vụ cập nhật..." "Stopping update services...") $cYellow
+            Invoke-ServiceControl "wuauserv" "stop" -ForceConfirmStop | Out-Null
+            if (-not $script:lastTaskCancelled) { Invoke-ServiceControl "bits" "stop" | Out-Null }
+            if (-not $script:lastTaskCancelled) { Invoke-ServiceControl "cryptsvc" "stop" | Out-Null }
+            if (-not $script:lastTaskCancelled) {
+                Start-Sleep -Seconds 1
+                Update-LeftConsoleLine (T " [OK] Đã dừng dịch vụ cập nhật." " [OK] Update services stopped.") $cGreen
+            }
 
-    if (Test-Path "$env:windir\SoftwareDistribution") {
-        $msgDel1 = T "Đang xóa SoftwareDistribution..." "Deleting SoftwareDistribution..."
-        Invoke-ScriptWithSpinner { Remove-Item "$env:windir\SoftwareDistribution" -Recurse -Force -EA SilentlyContinue } $msgDel1 $cYellow
-        Update-LeftConsoleLine (T " [OK] Đã xóa SoftwareDistribution." " [OK] Deleted SoftwareDistribution.") $cGreen
+            if (-not $script:lastTaskCancelled -and (Test-Path "$env:windir\SoftwareDistribution")) {
+                $msgDel1 = T "Đang xóa SoftwareDistribution..." "Deleting SoftwareDistribution..."
+                Invoke-ScriptWithSpinner { Remove-Item "$env:windir\SoftwareDistribution" -Recurse -Force -EA SilentlyContinue } $msgDel1 $cYellow
+                if (-not $script:lastTaskCancelled) {
+                    Update-LeftConsoleLine (T " [OK] Đã xóa SoftwareDistribution." " [OK] Deleted SoftwareDistribution.") $cGreen
+                }
+            }
+            if (-not $script:lastTaskCancelled -and (Test-Path "$env:windir\System32\catroot2")) {
+                $msgDel2 = T "Đang xóa catroot2..." "Deleting catroot2..."
+                Invoke-ScriptWithSpinner { Remove-Item "$env:windir\System32\catroot2" -Recurse -Force -EA SilentlyContinue } $msgDel2 $cYellow
+                if (-not $script:lastTaskCancelled) {
+                    Update-LeftConsoleLine (T " [OK] Đã xóa catroot2." " [OK] Deleted catroot2.") $cGreen
+                }
+            }
+        } finally {
+            $wasCancelled = $script:lastTaskCancelled
+            $script:stopRequested = $false
+            Write-LeftConsoleProgress (T "Đang khởi động lại dịch vụ cập nhật..." "Restarting update services...") $cYellow
+            Invoke-ServiceControl "cryptsvc" "start" | Out-Null
+            Invoke-ServiceControl "bits" "start" | Out-Null
+            Invoke-ServiceControl "wuauserv" "start" | Out-Null
+            Update-LeftConsoleLine (T " [OK] Đã khởi động lại dịch vụ cập nhật." " [OK] Update services restarted.") $cGreen
+        }
+    } finally {
+        Exit-BatchTask
     }
-    if (Test-Path "$env:windir\System32\catroot2") {
-        $msgDel2 = T "Đang xóa catroot2..." "Deleting catroot2..."
-        Invoke-ScriptWithSpinner { Remove-Item "$env:windir\System32\catroot2" -Recurse -Force -EA SilentlyContinue } $msgDel2 $cYellow
-        Update-LeftConsoleLine (T " [OK] Đã xóa catroot2." " [OK] Deleted catroot2.") $cGreen
-    }
 
-    Write-LeftConsoleProgress (T "Đang khởi động lại dịch vụ cập nhật..." "Restarting update services...") $cYellow
-    Run-And-LogCommand "net" "start cryptsvc" | Out-Null
-    Run-And-LogCommand "net" "start bits" | Out-Null
-    Run-And-LogCommand "net" "start wuauserv" | Out-Null
-    Update-LeftConsoleLine (T " [OK] Đã khởi động lại dịch vụ cập nhật." " [OK] Update services restarted.") $cGreen
-
-    if ($script:lastTaskCancelled) {
+    if ($wasCancelled -or $script:lastTaskCancelled) {
+        $script:lastTaskCancelled = $true
         Set-Activity "!" (T "Đã dừng: Xóa bộ đệm cập nhật" "Stopped: Clear Windows Update Cache") $cYellow
         if (-not $autoMode) { Wait-LeftReturn }
         return $false
@@ -6971,38 +7215,33 @@ function Invoke-CreateRestorePoint() {
     Start-ActionView "TẠO ĐIỂM KHÔI PHỤC HỆ THỐNG" $cPurp "CREATE RESTORE POINT"
     $rpScript = "try { Enable-ComputerRestore -Drive '$sysDrive' -ErrorAction SilentlyContinue; `$w = `$null; Checkpoint-Computer -Description 'WCaO_Backup' -RestorePointType 'MODIFY_SETTINGS' -WarningVariable w -WarningAction SilentlyContinue -ErrorAction Stop; if (`$w) { return `$false }; return `$true } catch { return `$false }"
     $rpRes = Invoke-ActionWithSpinner $rpScript (T "Đang tạo điểm khôi phục..." "Creating Restore Point...") $cYellow 8
-        $rpOk = (@($rpRes) -contains $true)
-    $renderRpResult = {
-        Clear-LeftPane
-        if ($rpOk) {
-            Write-LeftConsole (T " [OK] Đã tạo điểm khôi phục thành công." " [OK] Restore Point created.") $cGreen
-            Set-Activity "OK" (T "Hoàn thành: Tạo điểm khôi phục" "Done: Create Restore Point") $cGreen
-        } else {
-            Write-LeftConsole (T " [!] Không thể tạo điểm khôi phục (giới hạn 24h hoặc VSS bị tắt)." " [!] Could not create Restore Point (24h limit or VSS disabled).") $cYellow
-            Set-Activity "!" (T "Không thể tạo điểm khôi phục" "Restore Point failed") $cYellow
-        }
-        Write-LeftConsole (T " [i] Lưu ý: Windows chỉ cho phép tạo 1 điểm khôi phục mỗi 24 giờ theo mặc định." " [i] Note: Windows allows only 1 restore point per 24 hours by default.") $cDim
-        Show-LeftBackButton
-        Draw-FooterBar
-    }
-    $global:onLanguageChanged = $renderRpResult
-    try {
-        & $renderRpResult
+    if ($script:lastTaskCancelled) {
+        Set-Activity "!" (T "Đã dừng: Tạo điểm khôi phục" "Stopped: Create Restore Point") $cYellow
         Wait-LeftReturn
-    } finally {
-        $global:onLanguageChanged = $null
+        return
     }
+    $rpOk = (@($rpRes) -contains $true)
+    if ($rpOk) {
+        Update-LeftConsoleLine (T " [OK] Đã tạo điểm khôi phục thành công." " [OK] Restore Point created.") $cGreen
+        Set-Activity "OK" (T "Hoàn thành: Tạo điểm khôi phục" "Done: Create Restore Point") $cGreen
+    } else {
+        Update-LeftConsoleLine (T " [!] Không thể tạo điểm khôi phục (giới hạn 24h hoặc VSS bị tắt)." " [!] Could not create Restore Point (24h limit or VSS disabled).") $cYellow
+        Set-Activity "!" (T "Không thể tạo điểm khôi phục" "Restore Point failed") $cYellow
+    }
+    Write-LeftConsole (T " [i] Lưu ý: Windows chỉ cho phép tạo 1 điểm khôi phục mỗi 24 giờ theo mặc định." " [i] Note: Windows allows only 1 restore point per 24 hours by default.") $cDim
+    Wait-LeftReturn
 }
 
 # --- [5.3] Pagefile & Hibernation ---
 function Invoke-PagefileMenu() {
     Write-DebugLog "&&" "[5.3] Invoking Pagefile & Hibernation Manager..."
-    if (-not (Require-ExpertOrBlock "QUẢN LÝ PHÂN VÙNG ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION")) { return }
-    if (-not (Require-AdminOrPrompt "QUẢN LÝ PHÂN VÙNG ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION")) { return }
+    if (-not (Require-ExpertOrBlock "RAM ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION")) { return }
+    if (-not (Require-AdminOrPrompt "RAM ẢO & NGỦ ĐÔNG" "PAGEFILE & HIBERNATION")) { return }
+
+    Start-ActionView "RAM ẢO & NGỦ ĐÔNG" $cPurp "PAGEFILE & HIBERNATION" -IdleMode
+    $feedback = $null
 
     while ($true) {
-        Start-ActionView "PHÂN VÙNG ẢO & NGỦ ĐÔNG" $cPurp "PAGEFILE & HIBERNATION"
-
         $autoPf = $true
         try {
             $autoPf = (Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).AutomaticManagedPagefile
@@ -7010,109 +7249,142 @@ function Invoke-PagefileMenu() {
 
         $hiberOn = Test-Path "$env:SystemDrive\hiberfil.sys"
 
-        Write-LeftConsole " $(T 'Phân vùng ảo   ' 'Virtual Memory '): $(if ($autoPf) { T 'Tự động' 'Auto' } else { T 'Thủ công' 'Manual' })" $(if ($autoPf) { $cGreen } else { $cYellow })
-        Write-LeftConsole " $(T 'Chế độ ngủ đông' 'Hibernation    '): $(if ($hiberOn) { T 'Đang bật' 'Enabled' } else { T 'Đang tắt' 'Disabled' })" $(if ($hiberOn) { $cGreen } else { $cGray })
-        Write-LeftConsole ""
-
         $tagPfManual = if (-not $autoPf) { " (#)" } else { "" }
         $tagPfAuto   = if ($autoPf) { " (#)" } else { "" }
         $tagHiberOff = if (-not $hiberOn) { " (#)" } else { "" }
         $tagHiberOn  = if ($hiberOn) { " (#)" } else { "" }
 
-        Write-LeftConsole " [1] $(T 'Tắt tự động quản lý phân vùng ảo' 'Disable automatic pagefile management')$tagPfManual" $(if (-not $autoPf) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [2] $(T 'Tự động quản lý phân vùng ảo (Khuyên dùng)' 'Automatically manage pagefile (Recommended)')$tagPfAuto" $(if ($autoPf) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [3] $(T 'Tắt chế độ ngủ đông' 'Disable hibernation')$tagHiberOff" $(if (-not $hiberOn) { $cGreen } else { $cWhite })
-        Write-LeftConsole " [4] $(T 'Bật chế độ ngủ đông' 'Enable hibernation')$tagHiberOn" $(if ($hiberOn) { $cGreen } else { $cWhite })
+        $menuItems = @(
+            [PSCustomObject]@{
+                Vi    = " RAM ảo  : $(if ($autoPf) { 'Tự động' } else { 'Thủ công' })"
+                En    = " Pagefile: $(if ($autoPf) { 'Auto' } else { 'Manual' })"
+                Color = $(if ($autoPf) { $cGreen } else { $cYellow })
+            },
+            [PSCustomObject]@{
+                Vi    = " Ngủ đông: $(if ($hiberOn) { 'Đang bật' } else { 'Đang tắt' })"
+                En    = " Hiber.  : $(if ($hiberOn) { 'Enabled' } else { 'Disabled' })"
+                Color = $(if ($hiberOn) { $cGreen } else { $cGray })
+            },
+            [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
+            [PSCustomObject]@{ Vi = " [1] Tắt RAM ảo tự động$tagPfManual"; En = " [1] Disable auto pagefile$tagPfManual"; Color = $(if (-not $autoPf) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [2] Bật RAM ảo tự động$tagPfAuto"; En = " [2] Enable auto pagefile$tagPfAuto"; Color = $(if ($autoPf) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [3] Tắt chế độ ngủ đông$tagHiberOff"; En = " [3] Disable hibernation$tagHiberOff"; Color = $(if (-not $hiberOn) { $cGreen } else { $cWhite }) },
+            [PSCustomObject]@{ Vi = " [4] Bật chế độ ngủ đông$tagHiberOn"; En = " [4] Enable hibernation$tagHiberOn"; Color = $(if ($hiberOn) { $cGreen } else { $cWhite }) }
+        )
+        Sync-LeftActionMenu $menuItems $feedback
+        $feedback = $null
 
-        $pf = Wait-SingleKey (T "Chọn thao tác [1-4]" "Select option [1-4]") @('1', '2', '3', '4', 'Q', 'LANG_CHANGED')
+        $pf = Wait-SingleKey $null @('1', '2', '3', '4', 'Q', 'LANG_CHANGED')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($pf -eq 'LANG_CHANGED') { continue }
         if (-not $pf -or $pf -in @('Q', 'ESC') -or $script:lastActionEscPressed) { break }
 
         if ($pf -eq "1") {
             if (-not $autoPf) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Phân vùng ảo đã ở chế độ thủ công." " [i] Pagefile is already set to manual.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] RAM ảo đang ở chế độ thủ công."; En = " [i] Pagefile is already manual."; Color = $cYellow }
                 continue
             }
-            Write-RightLog "IN" (T "Đang đặt quản lý phân vùng ảo thành thủ công..." "Setting AutomaticManagedPagefile = False...") $cYellow
+            Write-RightLog "IN" (T "Đang đặt quản lý RAM ảo thành thủ công..." "Setting AutomaticManagedPagefile = False...") $cYellow
             try {
                 Set-CimInstance -Query "Select * from Win32_ComputerSystem" -Property @{AutomaticManagedPagefile=$False} -ErrorAction SilentlyContinue | Out-Null
             } catch {
                 try { (Get-WmiObject Win32_ComputerSystem -ErrorAction SilentlyContinue).AutomaticManagedPagefile = $false } catch {}
             }
-            Write-LeftConsole (T " [OK] Đã tắt tự động quản lý phân vùng ảo." " [OK] Auto Pagefile disabled.") $cGreen
             Write-RightLog "OUT" (T "Đã đặt AutomaticManagedPagefile thành False" "AutomaticManagedPagefile set to False") $cGreen
-            Set-Activity "OK" (T "Đã tắt tự động phân vùng ảo" "Disabled Auto Pagefile") $cGreen
-            Start-Sleep -Milliseconds 700
+            Set-Activity "OK" (T "Đã tắt RAM ảo tự động" "Disabled Auto Pagefile") $cGreen
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã tắt RAM ảo tự động."; En = " [OK] Auto Pagefile disabled."; Color = $cGreen }
         } elseif ($pf -eq "2") {
             if ($autoPf) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Phân vùng ảo đã ở chế độ tự động." " [i] Pagefile is already set to auto.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] RAM ảo đang ở chế độ tự động."; En = " [i] Pagefile is already auto."; Color = $cYellow }
                 continue
             }
-            Write-RightLog "IN" (T "Đang khôi phục tự động quản lý phân vùng ảo..." "Enabling AutomaticManagedPagefile = True...") $cYellow
+            Write-RightLog "IN" (T "Đang khôi phục tự động quản lý RAM ảo..." "Enabling AutomaticManagedPagefile = True...") $cYellow
             try {
                 Set-CimInstance -Query "Select * from Win32_ComputerSystem" -Property @{AutomaticManagedPagefile=$True} -ErrorAction SilentlyContinue | Out-Null
             } catch {
                 try { (Get-WmiObject Win32_ComputerSystem -ErrorAction SilentlyContinue).AutomaticManagedPagefile = $true } catch {}
             }
-            Write-LeftConsole (T " [OK] Đã khôi phục tự động quản lý phân vùng ảo." " [OK] Auto Pagefile restored.") $cGreen
             Write-RightLog "OUT" (T "Đã đặt AutomaticManagedPagefile thành True" "AutomaticManagedPagefile set to True") $cGreen
-            Set-Activity "OK" (T "Đã bật tự động phân vùng ảo" "Enabled Auto Pagefile") $cGreen
-            Start-Sleep -Milliseconds 700
+            Set-Activity "OK" (T "Đã bật RAM ảo tự động" "Enabled Auto Pagefile") $cGreen
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã bật RAM ảo tự động."; En = " [OK] Auto Pagefile restored."; Color = $cGreen }
         } elseif ($pf -eq "3") {
             if (-not $hiberOn) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Chế độ ngủ đông đang tắt." " [i] Hibernation is already disabled.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] Chế độ ngủ đông đang tắt."; En = " [i] Hibernation is already disabled."; Color = $cYellow }
                 continue
             }
             Run-And-LogCommand "powercfg" "-h off" | Out-Null
-            Write-LeftConsole (T " [OK] Đã tắt chế độ ngủ đông." " [OK] Hibernation disabled.") $cGreen
             Write-RightLog "OUT" (T "Đã tắt chế độ ngủ đông" "Hibernation disabled") $cGreen
             Set-Activity "OK" (T "Đã tắt chế độ ngủ đông" "Disabled Hibernation") $cGreen
-            Start-Sleep -Milliseconds 700
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã tắt chế độ ngủ đông."; En = " [OK] Hibernation disabled."; Color = $cGreen }
         } elseif ($pf -eq "4") {
             if ($hiberOn) {
-                Write-LeftConsole ""
-                Write-LeftConsole (T " [i] Chế độ ngủ đông đang bật." " [i] Hibernation is already enabled.") $cYellow
-                Start-Sleep -Milliseconds 600
+                $feedback = [PSCustomObject]@{ Vi = " [i] Chế độ ngủ đông đang bật."; En = " [i] Hibernation is already enabled."; Color = $cYellow }
                 continue
             }
             Run-And-LogCommand "powercfg" "-h on" | Out-Null
-            Write-LeftConsole (T " [OK] Đã bật chế độ ngủ đông." " [OK] Hibernation enabled.") $cGreen
             Write-RightLog "OUT" (T "Đã bật chế độ ngủ đông" "Hibernation enabled") $cGreen
             Set-Activity "OK" (T "Đã bật chế độ ngủ đông" "Enabled Hibernation") $cGreen
-            Start-Sleep -Milliseconds 700
+            $feedback = [PSCustomObject]@{ Vi = " [OK] Đã bật chế độ ngủ đông."; En = " [OK] Hibernation enabled."; Color = $cGreen }
         }
     }
 }
 
+function Test-ValidRenameFileName([string]$newName, [string]$oldName) {
+    if ([string]::IsNullOrWhiteSpace($newName) -or $newName -eq $oldName) { return $false }
+    if ($newName -in @('.', '..')) { return $false }
+    if ($newName.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0) { return $false }
+    $baseOnly = [System.IO.Path]::GetFileNameWithoutExtension($newName).Trim()
+    if ($baseOnly -match '^(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') { return $false }
+    return $true
+}
+
 function Invoke-UndoBatchRename() {
     $uLog = if ($script:undoLog) { $script:undoLog } else { "$baseDir\Rename.undo" }
-    if (Test-Path $uLog) {
+    if (Test-Path -LiteralPath $uLog) {
         Write-LeftConsoleProgress (T "Đang hoàn tác đợt đổi tên gần nhất..." "Undoing last batch...") $cYellow
-        $lines = @(Get-Content $uLog)
+        $lines = [System.Collections.Generic.List[string]]::new([string[]]@(Get-Content -LiteralPath $uLog -Encoding UTF8))
+        while ($lines.Count -gt 0 -and [string]::IsNullOrWhiteSpace($lines[$lines.Count - 1])) {
+            $lines.RemoveAt($lines.Count - 1)
+        }
+        while ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '---BATCH_START---') {
+            $lines.RemoveAt($lines.Count - 1)
+        }
         $idx = -1
         for ($i = $lines.Count - 1; $i -ge 0; $i--) { if ($lines[$i] -eq '---BATCH_START---') { $idx = $i; break } }
+        $undoCount = 0
         if ($idx -ne -1) {
             $b = @(); if ($idx -lt $lines.Count - 1) { $b = @($lines[($idx + 1)..($lines.Count - 1)]) }
             [array]::Reverse($b)
             foreach ($l in $b) {
                 $p = $l -split '\|'
                 if ($p.Length -eq 3) {
-                    $fp = Join-Path $p[0] $p[1]
+                    $dirPath = $p[0]; $currName = $p[1]; $origName = $p[2]
+                    if (-not (Test-ValidRenameFileName $origName $currName)) { continue }
+                    $fp = Join-Path $dirPath $currName
                     if (Test-Path -LiteralPath $fp) {
-                        try { Rename-Item -LiteralPath $fp -NewName $p[2] -Force -EA Stop; Write-LeftConsole "[UNDO OK] $($p[1]) -> $($p[2])" $cGreen } catch {}
+                        try {
+                            Rename-Item -LiteralPath $fp -NewName $origName -Force -EA Stop
+                            $undoCount++
+                            if ($currName -notlike '__WCAO_TMP_*') {
+                                Write-LeftConsole "[UNDO OK] $currName -> $origName" $cGreen
+                            }
+                            Write-RightLog "OUT" "[UNDO OK] $currName -> $origName" $cGreen
+                        } catch {}
                     }
                 }
             }
-            if ($idx -gt 0) { Set-Content -Path $uLog -Value $lines[0..($idx - 1)] -Force } else { Remove-Item $uLog -Force }
+            if ($idx -gt 0) {
+                Write-Utf8NoBomLines $uLog $lines[0..($idx - 1)]
+            } else {
+                Remove-Item -LiteralPath $uLog -Force -EA SilentlyContinue
+            }
+            Update-LeftConsoleLine (T " [OK] Hoàn tác đổi tên hoàn tất ($undoCount bước)." " [OK] Undo batch complete ($undoCount steps).") $cGreen
+            Set-Activity "OK" (T "Hoàn thành: Hoàn tác đổi tên" "Done: Undo Batch Rename") $cGreen
+        } else {
+            Remove-Item -LiteralPath $uLog -Force -EA SilentlyContinue
+            Update-LeftConsoleLine (T " [!] Không có dữ liệu để hoàn tác." " [!] Nothing to undo.") $cYellow
+            Set-Activity "!" (T "Không có dữ liệu hoàn tác" "Nothing to undo") $cYellow
         }
-        Update-LeftConsoleLine (T " [OK] Hoàn tác đổi tên hoàn tất." " [OK] Undo batch complete.") $cGreen
-        Set-Activity "OK" (T "Hoàn thành: Hoàn tác đổi tên" "Done: Undo Batch Rename") $cGreen
     } else {
         Write-LeftConsole (T " [!] Không có dữ liệu để hoàn tác." " [!] Nothing to undo.") $cYellow
         Set-Activity "!" (T "Không có dữ liệu hoàn tác" "Nothing to undo") $cYellow
@@ -7127,13 +7399,14 @@ function Invoke-QuickRenamePro {
 
     $targetDir = $null
     while ($true) {
-        Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME"
+        Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME" -IdleMode
 
         Write-LeftConsole (T "Nhập đường dẫn thư mục cần xử lý:" "Enter target folder path:") $cWhite
         Write-LeftConsole (T " (Gõ '9' để Hoàn tác, hoặc bấm ESC để Trở về)" " (Type '9' to Undo, or press ESC to Back)") $cGray
         Write-LeftConsole ""
 
         $inp = Get-LeftInput (T "Đường dẫn thư mục" "Folder path")
+        if ($script:pendingBreadcrumbNav) { return }
         if (-not $inp -or [string]$inp -match '^(exit|quit)$') {
             $leftConsoleLines.Clear()
             $global:currentActionName = $null
@@ -7153,7 +7426,7 @@ function Invoke-QuickRenamePro {
         }
 
         $driveRoot = [System.IO.Path]::GetPathRoot($inpTrim)
-        if (-not $driveRoot -or -not (Test-Path $driveRoot)) {
+        if (-not $driveRoot -or -not (Test-Path -LiteralPath $driveRoot)) {
             Write-LeftConsole (T "[-] Phân vùng/ổ đĩa không tồn tại ($driveRoot)!" "[-] Partition/Drive does not exist ($driveRoot)!") $cRed
             Set-Activity "!" (T "Phân vùng không hợp lệ" "Invalid Partition") $cRed
             Start-Sleep -Milliseconds 1200
@@ -7193,6 +7466,10 @@ function Invoke-QuickRenamePro {
         }
     }
 
+    $fCount = @(Get-ChildItem -LiteralPath $targetDir -File -ErrorAction SilentlyContinue).Count
+    $dCount = @(Get-ChildItem -LiteralPath $targetDir -Directory -ErrorAction SilentlyContinue).Count
+    $justRefreshed = $false
+
     $inQrMenu = $true
     while ($inQrMenu) {
         $hoverKey = $null
@@ -7219,12 +7496,14 @@ function Invoke-QuickRenamePro {
         }
 
         function Local:Draw-RenameScreen([string]$activeHover, $animate = $false) {
-            Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME"
+            Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME" -IdleMode
+            if ($justRefreshed) {
+                Set-Activity "OK" (T "Đã làm mới thư mục" "Refreshed Folder") $cGreen
+                Set-Variable -Name justRefreshed -Value $false -Scope 1
+            }
 
             $displayPath = if ($targetDir.Length -gt 28) { $targetDir.Substring(0, 12) + "..." + $targetDir.Substring($targetDir.Length - 13) } else { $targetDir }
             Write-LeftConsole " $(T 'Thư mục' 'Folder '): $displayPath" $cCyan
-            $fCount = @(Get-ChildItem -LiteralPath $targetDir -File -ErrorAction SilentlyContinue).Count
-            $dCount = @(Get-ChildItem -LiteralPath $targetDir -Directory -ErrorAction SilentlyContinue).Count
             Write-LeftConsole (T "   ($fCount tệp, $dCount thư mục con)" "   ($fCount files, $dCount subfolders)") $cDim
             Write-LeftConsole (T " --- Chọn chế độ xử lý ---" " --- Select Rename Mode ---") $cLightYellow
 
@@ -7255,143 +7534,132 @@ function Invoke-QuickRenamePro {
             Set-CursorPos 2 21; Write-Host (' ' * 39) -NoNewline
         }
 
-        $global:onLanguageChanged = { Draw-RenameScreen $hoverKey }
-
-        Draw-RenameScreen $hoverKey $true
-
-        # ConsoleMouse interactive loop for Quick Rename
-        $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
-        try {
-            $inMode = 0
-            [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
-            $inMode = ($inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)) -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
-            [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
-            [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
-        } catch {}
-        $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
-
         $selectedOption = $null
         $waitingForChoice = $true
-        while ($waitingForChoice) {
-            Start-Sleep -Milliseconds 25
-            [uint32]$eventsCount = 0
-            [ConsoleMouse]::GetNumberOfConsoleInputEvents($hInput, [ref]$eventsCount) | Out-Null
-            if ($eventsCount -le 0) { continue }
+        $global:onLanguageChanged = { Draw-RenameScreen $hoverKey }
+        try {
+            Draw-RenameScreen $hoverKey $true
 
-            [uint32]$toRead = [math]::Min([uint32]$records.Length, $eventsCount)
-            [uint32]$read = 0
-            [ConsoleMouse]::ReadConsoleInput($hInput, $records, $toRead, [ref]$read) | Out-Null
+            # ConsoleMouse interactive loop for Quick Rename
+            $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
+            try {
+                $inMode = 0
+                [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
+                $inMode = ($inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)) -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
+                [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
+                [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
+            } catch {}
+            $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
 
-            for ($i = 0; $i -lt $read; $i++) {
-                $rec = $records[$i]
+            while ($waitingForChoice) {
+                Start-Sleep -Milliseconds 25
+                [uint32]$eventsCount = 0
+                [ConsoleMouse]::GetNumberOfConsoleInputEvents($hInput, [ref]$eventsCount) | Out-Null
+                if ($eventsCount -le 0) { continue }
 
-                if ($rec.EventType -eq 4) {
-                    $script:termSizeDirty = $true
-                    Get-TermSize -force
-                    Draw-FullLayout $false
-                    Draw-RenameScreen $hoverKey
-                    continue
-                }
+                [uint32]$toRead = [math]::Min([uint32]$records.Length, $eventsCount)
+                [uint32]$read = 0
+                [ConsoleMouse]::ReadConsoleInput($hInput, $records, $toRead, [ref]$read) | Out-Null
 
-                # Key Event
-                if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown -ne 0) {
-                    $vk = $rec.KeyEvent.wVirtualKeyCode
-                    $char = $rec.KeyEvent.UnicodeChar.ToString().ToUpper()
+                for ($i = 0; $i -lt $read; $i++) {
+                    $rec = $records[$i]
 
-                    if ($vk -eq 0x1B) { # ESC
-                        $selectedOption = 'ESC'
-                        $waitingForChoice = $false
-                        break
-                    }
-                    if ($char -in @('1','2','3','4','5','6','7','8','9','R')) {
-                        $selectedOption = $char
-                        $waitingForChoice = $false
-                        break
-                    }
-                }
-
-                # Mouse Event
-                if ($rec.EventType -eq 2) {
-                    $mEvent = $rec.MouseEvent
-                    if (Process-LogScrollEvents $mEvent) { continue }
-
-                    $posX = $mEvent.dwMousePosition.X
-                    $posY = $mEvent.dwMousePosition.Y
-                    $isLeftDown = ($mEvent.dwButtonState -band 1) -ne 0
-
-                    $target = Get-HoverTarget $posX $posY
-                    if ($target -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $target
-                        if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                        if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                            Draw-RightLogPane
-                        }
-                        if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                            if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                                Show-LeftBackButton $target
-                            } else {
-                                Hide-LeftBackButton
-                            }
-                        }
+                    if ($rec.EventType -eq 4) {
+                        $script:termSizeDirty = $true
+                        Get-TermSize -force
+                        Draw-FullLayout $false
+                        Draw-RenameScreen $hoverKey
+                        continue
                     }
 
-                    # Hover detection for QR items
-                    $newHov = $null
-                    if ($posX -ge 2 -and $posX -le 40 -and $posY -ge 8 -and $posY -le (8 + $qrModes.Count - 1)) {
-                        $newHov = $qrModes[$posY - 8].Key
-                    }
-                    if ($newHov -ne $hoverKey) {
-                        if ($hoverKey -and $script:qrItemBounds.ContainsKey($hoverKey)) {
-                            Render-QrRow $script:qrItemBounds[$hoverKey].Index $false
-                        }
-                        if ($newHov -and $script:qrItemBounds.ContainsKey($newHov)) {
-                            Render-QrRow $script:qrItemBounds[$newHov].Index $true
-                        } else {
-                            $defEx = if ($global:selectedLang -eq "Vietnamese") { " Di chuột xem ví dụ | Phím/Click chọn" } else { " Hover for info | Key/Click to select" }
-                            if ($defEx.Length -gt 38) { $defEx = $defEx.Substring(0, 38) } else { $defEx = $defEx.PadRight(38) }
-                            Set-CursorPos 2 20
-                            [Console]::Write("$cLightCyan$defEx $cReset")
-                        }
-                        $hoverKey = $newHov
-                    }
+                    # Key Event
+                    if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown -ne 0) {
+                        $vk = $rec.KeyEvent.wVirtualKeyCode
+                        $char = $rec.KeyEvent.UnicodeChar.ToString().ToUpper()
 
-                    if ($isLeftDown -and -not $script:wasLeftDown) {
-                        $script:wasLeftDown = $true
-                        if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
-                            if ($target.StartsWith("BREADCRUMB_")) {
-                                Handle-GlobalClick $posX $posY | Out-Null
-                            }
+                        if ($vk -eq 0x1B) { # ESC
                             $selectedOption = 'ESC'
                             $waitingForChoice = $false
                             break
                         }
+                        if ($char -in @('1','2','3','4','5','6','7','8','9','R')) {
+                            $selectedOption = $char
+                            $waitingForChoice = $false
+                            break
+                        }
+                    }
+
+                    # Mouse Event
+                    if ($rec.EventType -eq 2) {
+                        $mEvent = $rec.MouseEvent
+                        if (Process-LogScrollEvents $mEvent) { continue }
+
+                        $posX = $mEvent.dwMousePosition.X
+                        $posY = $mEvent.dwMousePosition.Y
+                        $isLeftDown = ($mEvent.dwButtonState -band 1) -ne 0
+
+                        Update-GlobalHover $posX $posY | Out-Null
+                        $target = $script:currentHoverTarget
+
+                        # Hover detection for QR items
+                        $newHov = $null
                         if ($posX -ge 2 -and $posX -le 40 -and $posY -ge 8 -and $posY -le (8 + $qrModes.Count - 1)) {
-                            $clickedIdx = $posY - 8
-                            if ($clickedIdx -ge 0 -and $clickedIdx -lt $qrModes.Count) {
-                                $selectedOption = $qrModes[$clickedIdx].Key
+                            $newHov = $qrModes[$posY - 8].Key
+                        }
+                        if ($newHov -ne $hoverKey) {
+                            if ($hoverKey -and $script:qrItemBounds.ContainsKey($hoverKey)) {
+                                Render-QrRow $script:qrItemBounds[$hoverKey].Index $false
+                            }
+                            if ($newHov -and $script:qrItemBounds.ContainsKey($newHov)) {
+                                Render-QrRow $script:qrItemBounds[$newHov].Index $true
+                            } else {
+                                $defEx = if ($global:selectedLang -eq "Vietnamese") { " Di chuột xem ví dụ | Phím/Click chọn" } else { " Hover for info | Key/Click to select" }
+                                if ($defEx.Length -gt 38) { $defEx = $defEx.Substring(0, 38) } else { $defEx = $defEx.PadRight(38) }
+                                Set-CursorPos 2 20
+                                [Console]::Write("$cLightCyan$defEx $cReset")
+                            }
+                            $hoverKey = $newHov
+                        }
+
+                        if ($isLeftDown -and -not $script:wasLeftDown) {
+                            $script:wasLeftDown = $true
+                            if ($target -eq "BACK_BTN" -or $target.StartsWith("BREADCRUMB_")) {
+                                if ($target.StartsWith("BREADCRUMB_")) {
+                                    $res = Handle-GlobalClick $posX $posY
+                                    if ($res -eq "HANDLED") { continue }
+                                }
+                                $selectedOption = 'ESC'
                                 $waitingForChoice = $false
                                 break
                             }
-                        }
+                            if ($posX -ge 2 -and $posX -le 40 -and $posY -ge 8 -and $posY -le (8 + $qrModes.Count - 1)) {
+                                $clickedIdx = $posY - 8
+                                if ($clickedIdx -ge 0 -and $clickedIdx -lt $qrModes.Count) {
+                                    $selectedOption = $qrModes[$clickedIdx].Key
+                                    $waitingForChoice = $false
+                                    break
+                                }
+                            }
 
-                        $prevLang = $global:selectedLang
-                        $res = Handle-GlobalClick $posX $posY
-                        if ($res -eq "LANG_CHANGED" -or ($res -eq "HANDLED" -and $global:selectedLang -ne $prevLang)) {
-                            Draw-RenameScreen $hoverKey
+                            $prevLang = $global:selectedLang
+                            $res = Handle-GlobalClick $posX $posY
+                            if ($res -eq "LANG_CHANGED" -or ($res -eq "HANDLED" -and $global:selectedLang -ne $prevLang)) {
+                                Draw-RenameScreen $hoverKey
+                            }
+                        } elseif (-not $isLeftDown) {
+                            $script:wasLeftDown = $false
                         }
-                    } elseif (-not $isLeftDown) {
-                        $script:wasLeftDown = $false
                     }
                 }
             }
+        } finally {
+            $global:onLanguageChanged = $null
         }
 
+        if ($script:pendingBreadcrumbNav) {
+            $global:onLanguageChanged = $null
+            return
+        }
         if (-not $selectedOption -or $selectedOption -eq 'ESC') {
             $global:onLanguageChanged = $null
             $leftConsoleLines.Clear()
@@ -7405,236 +7673,401 @@ function Invoke-QuickRenamePro {
         }
 
         if ($selectedOption -eq 'R') {
+            $fCount = @(Get-ChildItem -LiteralPath $targetDir -File -ErrorAction SilentlyContinue).Count
+            $dCount = @(Get-ChildItem -LiteralPath $targetDir -Directory -ErrorAction SilentlyContinue).Count
+            $justRefreshed = $true
             Write-RightLog "OUT" (T "Đã làm mới thư mục $targetDir" "Refreshed folder view for $targetDir") $cGreen
             Set-Activity "OK" (T "Đã làm mới thư mục" "Refreshed Folder") $cGreen
             continue
         }
 
         $m = $selectedOption
-        Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME"
+        if ($m -in @('3','4','6','7','8')) {
+            Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME" -IdleMode
+        } else {
+            Start-ActionView "ĐỔI TÊN HÀNG LOẠT" $cLightYellow "QUICK RENAME"
+        }
         Write-LeftConsole " $(T 'Thư mục' 'Folder '): $targetDir" $cLightCyan
         Write-LeftConsole ""
 
         if ($m -eq "9") {
             Invoke-UndoBatchRename
             Wait-LeftReturn
+            if ($script:pendingBreadcrumbNav) { return }
             continue
         }
 
-        Add-Content -Path $undoLog -Value "---BATCH_START---"
+        $undoFullPath = Resolve-AbsoluteFilePath $script:undoLog
+        $batchRenamedCount = 0
+        $renameAborted = $false
 
-        if ($m -eq "1") {
-            Get-ChildItem -LiteralPath $targetDir -File | Where-Object { $_.BaseName -match '\(([^()]+)\)$' } | ForEach-Object {
-                $extracted = [regex]::Match($_.BaseName, '\(([^()]+)\)$').Groups[1].Value
-                $nn = $extracted + $_.Extension; $old = $_.Name
-                if ($nn -eq $old) { return }
-                $targetPath = Join-Path $_.DirectoryName $nn
-                if (Test-Path -LiteralPath $targetPath) {
-                    Write-LeftConsole (T "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn") $cYellow
-                    return
-                }
-                try { Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop; Write-LeftConsole "[OK] $old -> $nn" $cGreen; Add-Content -Path $undoLog -Value ($_.DirectoryName + "|" + $nn + "|" + $old) } catch { Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed }
+        $qrBatchWorker = {
+            param($mode, $dirPath, $uLogPath, $p1, $p2, $pairsInput)
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            $logs = [System.Collections.Generic.List[object]]::new()
+            $cnt = 0
+
+            function Local:Test-ValidNameLocal([string]$newName, [string]$oldName) {
+                if ([string]::IsNullOrWhiteSpace($newName) -or $newName -eq $oldName) { return $false }
+                if ($newName -in @('.', '..')) { return $false }
+                if ($newName.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0) { return $false }
+                $baseOnly = [System.IO.Path]::GetFileNameWithoutExtension($newName).Trim()
+                if ($baseOnly -match '^(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$') { return $false }
+                return $true
             }
-            Write-RightLog "DECLARED" (T "Đã trích xuất ngoặc tên tệp trong $targetDir" "Ran File Extract Brackets in $targetDir") $cGreen
-        } elseif ($m -eq "2") {
-            $fName = (Get-Item -LiteralPath $targetDir).Name; $files = Get-ChildItem -LiteralPath $targetDir -File | Sort-Object @{e={[regex]::Replace($_.BaseName, '\d+', [System.Text.RegularExpressions.MatchEvaluator]{param($match) $match.Value.PadLeft(10, '0')})}}, Name
-            $pairs = @()
-            $i = 1
-            foreach ($f in $files) {
-                $nn = "$fName - $i$($f.Extension)"
-                $pairs += @{ File = $f; FinalName = $nn; OrigName = $f.Name; Dir = $f.DirectoryName; Full = $f.FullName }
-                $i++
+            function Local:Add-LogLine([string]$vi, [string]$en, [string]$kind) {
+                $logs.Add([PSCustomObject]@{ Vi = $vi; En = $en; Kind = $kind })
             }
-            # Pass 1: Đổi tất cả sang tên tạm để tránh va chạm số thứ tự
-            $tempEntries = @()
-            $tempCounter = 0
-            foreach ($p in $pairs) {
-                if ($p.FinalName -eq $p.OrigName) { continue }
-                $tempCounter++
-                $tempName = "__WCAO_TMP_{0}_{1}__" -f $tempCounter, [guid]::NewGuid().ToString('N').Substring(0,8)
-                $tempFull = Join-Path $p.Dir $tempName
-                try {
-                    Rename-Item -LiteralPath $p.Full -NewName $tempName -Force -EA Stop
-                    $tempEntries += @{ TempFull = $tempFull; TempName = $tempName; FinalName = $p.FinalName; OrigName = $p.OrigName; Dir = $p.Dir }
-                } catch {
-                    Write-LeftConsole (T "[-] Lỗi đổi tên tạm: $($_.Exception.Message)" "[-] Temp rename error: $($_.Exception.Message)") $cRed
-                }
-            }
-            # Pass 2: Đổi từ tên tạm sang tên đích cuối cùng
-            foreach ($t in $tempEntries) {
-                $finalFull = Join-Path $t.Dir $t.FinalName
-                try {
-                    if ((Test-Path -LiteralPath $finalFull) -and $t.OrigName -ne $t.FinalName) {
-                        Write-LeftConsole (T "[-] Trùng tên cuối cùng (bỏ qua): $($t.FinalName)" "[-] Final name collision (skipped): $($t.FinalName)") $cYellow
-                        try {
-                            Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
-                        } catch {
-                            Write-LeftConsole (T " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)") $cRed
-                        }
-                        continue
-                    }
-                    Rename-Item -LiteralPath $t.TempFull -NewName $t.FinalName -Force -EA Stop
-                    Write-LeftConsole "[OK] $($t.OrigName) -> $($t.FinalName)" $cGreen
-                    Add-Content -Path $undoLog -Value ($t.Dir + "|" + $t.FinalName + "|" + $t.OrigName)
-                } catch {
-                    Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed
-                    try {
-                        Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
-                    } catch {
-                        Write-LeftConsole (T " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)") $cRed
-                    }
-                }
+            function Local:Append-Undo([string]$line) {
+                [System.IO.File]::AppendAllText($uLogPath, $line + [Environment]::NewLine, $utf8)
             }
 
-            
-            Write-RightLog "DECLARED" (T "Đã đánh số thứ tự tệp trong $targetDir" "Ran File Sequential Series in $targetDir") $cGreen
-        } elseif ($m -eq "3") {
-            $suf = Get-LeftInput (T "Nhập phần đuôi cần xóa (Tệp)" "Enter suffix to remove (File)")
-            if ($suf) {
-                $rx = [regex]::Escape($suf)
-                Get-ChildItem -LiteralPath $targetDir -File | Where-Object { $_.BaseName -match ($rx + '$') } | ForEach-Object {
-                    $nn = ($_.BaseName -replace ($rx + '$'), '') + $_.Extension; $old = $_.Name
-                    if ($nn -eq $old) { return }
+            Append-Undo "---BATCH_START---"
+
+            if ($mode -eq "1") {
+                Get-ChildItem -LiteralPath $dirPath -File | Where-Object { $_.BaseName -match '\(([^()]+)\)$' } | ForEach-Object {
+                    $extracted = [regex]::Match($_.BaseName, '\(([^()]+)\)$').Groups[1].Value
+                    $nn = $extracted + $_.Extension; $old = $_.Name
+                    if (-not (Test-ValidNameLocal $nn $old)) { return }
                     $targetPath = Join-Path $_.DirectoryName $nn
                     if (Test-Path -LiteralPath $targetPath) {
-                        Write-LeftConsole (T "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn") $cYellow
+                        Add-LogLine "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn" "WARN"
                         return
                     }
-                    try { Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop; Write-LeftConsole "[OK] $old -> $nn" $cGreen; Add-Content -Path $undoLog -Value ($_.DirectoryName + "|" + $nn + "|" + $_.Name) } catch { Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed }
+                    try {
+                        Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop
+                        $cnt++
+                        Add-LogLine "[OK] $old -> $nn" "[OK] $old -> $nn" "OK"
+                        Append-Undo ($_.DirectoryName + "|" + $nn + "|" + $old)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                    }
                 }
-                Write-RightLog "DECLARED" (T "Đã xóa phần đuôi tên tệp trong $targetDir" "Ran File Remove Suffix in $targetDir") $cGreen
+            } elseif ($mode -eq "2") {
+                $fName = (Get-Item -LiteralPath $dirPath).Name
+                $files = Get-ChildItem -LiteralPath $dirPath -File | Sort-Object @{e={[regex]::Replace($_.BaseName, '\d+', [System.Text.RegularExpressions.MatchEvaluator]{param($match) $match.Value.PadLeft(10, '0')})}}, Name
+                $pairs = @()
+                $i = 1
+                foreach ($f in $files) {
+                    $nn = "$fName - $i$($f.Extension)"
+                    $pairs += @{ FinalName = $nn; OrigName = $f.Name; Dir = $f.DirectoryName; Full = $f.FullName }
+                    $i++
+                }
+                # Pass 1: Rename to temporary names first to avoid sequence collisions (log immediately for crash-safe undo)
+                $tempEntries = @()
+                $tempCounter = 0
+                foreach ($p in $pairs) {
+                    if (-not (Test-ValidNameLocal $p.FinalName $p.OrigName)) { continue }
+                    $tempCounter++
+                    $tempName = "__WCAO_TMP_{0}_{1}__" -f $tempCounter, [guid]::NewGuid().ToString('N').Substring(0,8)
+                    $tempFull = Join-Path $p.Dir $tempName
+                    try {
+                        Rename-Item -LiteralPath $p.Full -NewName $tempName -Force -EA Stop
+                        $cnt++
+                        Append-Undo ($p.Dir + "|" + $tempName + "|" + $p.OrigName)
+                        $tempEntries += @{ TempFull = $tempFull; TempName = $tempName; FinalName = $p.FinalName; OrigName = $p.OrigName; Dir = $p.Dir }
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên tạm: $($_.Exception.Message)" "[-] Temp rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+                # Pass 2: Rename from temporary names to final target names (rollback on collision or error)
+                foreach ($t in $tempEntries) {
+                    $finalFull = Join-Path $t.Dir $t.FinalName
+                    try {
+                        if ((Test-Path -LiteralPath $finalFull) -and $t.OrigName -ne $t.FinalName) {
+                            Add-LogLine "[-] Trùng tên cuối cùng (bỏ qua): $($t.FinalName)" "[-] Final name collision (skipped): $($t.FinalName)" "WARN"
+                            try {
+                                Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
+                                Append-Undo ($t.Dir + "|" + $t.OrigName + "|" + $t.TempName)
+                            } catch {
+                                Add-LogLine " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)" "ERR"
+                            }
+                            continue
+                        }
+                        Rename-Item -LiteralPath $t.TempFull -NewName $t.FinalName -Force -EA Stop
+                        Add-LogLine "[OK] $($t.OrigName) -> $($t.FinalName)" "[OK] $($t.OrigName) -> $($t.FinalName)" "OK"
+                        Append-Undo ($t.Dir + "|" + $t.FinalName + "|" + $t.TempName)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                        try {
+                            Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
+                            Append-Undo ($t.Dir + "|" + $t.OrigName + "|" + $t.TempName)
+                        } catch {
+                            Add-LogLine " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)" "ERR"
+                        }
+                    }
+                }
+            } elseif ($mode -eq "3") {
+                $rx = [regex]::Escape($p1)
+                Get-ChildItem -LiteralPath $dirPath -File | Where-Object { $_.BaseName -match ($rx + '$') } | ForEach-Object {
+                    $newBase = ($_.BaseName -replace ($rx + '$'), '')
+                    if ([string]::IsNullOrWhiteSpace($newBase)) { return }
+                    $nn = $newBase + $_.Extension; $old = $_.Name
+                    if (-not (Test-ValidNameLocal $nn $old)) { return }
+                    $targetPath = Join-Path $_.DirectoryName $nn
+                    if (Test-Path -LiteralPath $targetPath) {
+                        Add-LogLine "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn" "WARN"
+                        return
+                    }
+                    try {
+                        Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop
+                        $cnt++
+                        Add-LogLine "[OK] $old -> $nn" "[OK] $old -> $nn" "OK"
+                        Append-Undo ($_.DirectoryName + "|" + $nn + "|" + $old)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+            } elseif ($mode -eq "4") {
+                $ra = [regex]::Escape($p1)
+                Get-ChildItem -LiteralPath $dirPath -File | Where-Object { $_.Name -match $ra } | ForEach-Object {
+                    $nn = $_.Name -replace $ra, $p2; $old = $_.Name
+                    if (-not (Test-ValidNameLocal $nn $old)) { return }
+                    $targetPath = Join-Path $_.DirectoryName $nn
+                    if (Test-Path -LiteralPath $targetPath) {
+                        Add-LogLine "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn" "WARN"
+                        return
+                    }
+                    try {
+                        Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop
+                        $cnt++
+                        Add-LogLine "[OK] $old -> $nn" "[OK] $old -> $nn" "OK"
+                        Append-Undo ($_.DirectoryName + "|" + $nn + "|" + $old)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+            } elseif ($mode -eq "5") {
+                Get-ChildItem -LiteralPath $dirPath -Directory | Where-Object { $_.Name -match '\(([^()]+)\)$' } | ForEach-Object {
+                    $nn = [regex]::Match($_.Name, '\(([^()]+)\)$').Groups[1].Value; $old = $_.Name
+                    if (-not (Test-ValidNameLocal $nn $old)) { return }
+                    $targetPath = Join-Path $_.Parent.FullName $nn
+                    if (Test-Path -LiteralPath $targetPath) {
+                        Add-LogLine "[-] Trùng tên thư mục (bỏ qua): $nn" "[-] Folder collision (skipped): $nn" "WARN"
+                        return
+                    }
+                    try {
+                        Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop
+                        $cnt++
+                        Add-LogLine "[OK] $old -> $nn" "[OK] $old -> $nn" "OK"
+                        Append-Undo ($_.Parent.FullName + "|" + $nn + "|" + $old)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+            } elseif ($mode -eq "6") {
+                $rx = [regex]::Escape($p1)
+                Get-ChildItem -LiteralPath $dirPath -Directory | Where-Object { $_.Name -match ($rx + '$') } | ForEach-Object {
+                    $nn = $_.Name -replace ($rx + '$'), ''; $old = $_.Name
+                    if (-not (Test-ValidNameLocal $nn $old)) { return }
+                    $targetPath = Join-Path $_.Parent.FullName $nn
+                    if (Test-Path -LiteralPath $targetPath) {
+                        Add-LogLine "[-] Trùng tên thư mục (bỏ qua): $nn" "[-] Folder collision (skipped): $nn" "WARN"
+                        return
+                    }
+                    try {
+                        Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop
+                        $cnt++
+                        Add-LogLine "[OK] $old -> $nn" "[OK] $old -> $nn" "OK"
+                        Append-Undo ($_.Parent.FullName + "|" + $nn + "|" + $old)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+            } elseif ($mode -eq "7") {
+                # Pass 1: Rename to temporary names first to prevent cross-swap collisions (log immediately for crash-safe undo)
+                $tempEntries = @()
+                $tempCounter = 0
+                foreach ($p in $pairsInput) {
+                    if (-not (Test-ValidNameLocal $p.New $p.Old)) { continue }
+                    $tempCounter++
+                    $tempName = "__WCAO_TMP_{0}_{1}__" -f $tempCounter, [guid]::NewGuid().ToString('N').Substring(0,8)
+                    $tempFull = Join-Path $p.Dir $tempName
+                    try {
+                        Rename-Item -LiteralPath $p.Full -NewName $tempName -Force -EA Stop
+                        $cnt++
+                        Append-Undo ($p.Dir + "|" + $tempName + "|" + $p.Old)
+                        $tempEntries += @{ TempFull = $tempFull; TempName = $tempName; FinalName = $p.New; OrigName = $p.Old; Dir = $p.Dir }
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên tạm: $($_.Exception.Message)" "[-] Temp rename error: $($_.Exception.Message)" "ERR"
+                    }
+                }
+                # Pass 2: Rename from temporary names to final target names (rollback on collision or error)
+                foreach ($t in $tempEntries) {
+                    $finalFull = Join-Path $t.Dir $t.FinalName
+                    try {
+                        if (Test-Path -LiteralPath $finalFull) {
+                            Add-LogLine "[-] Trùng tên cuối cùng (bỏ qua): $($t.FinalName)" "[-] Final name collision (skipped): $($t.FinalName)" "WARN"
+                            try {
+                                Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
+                                Append-Undo ($t.Dir + "|" + $t.OrigName + "|" + $t.TempName)
+                                Add-LogLine " [i] Đã khôi phục tên gốc: $($t.OrigName)" " [i] Restored original name: $($t.OrigName)" "WARN"
+                            } catch {
+                                Add-LogLine " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)" "ERR"
+                                Add-LogLine "      $($t.TempFull)" "      $($t.TempFull)" "ERR"
+                            }
+                            continue
+                        }
+                        Rename-Item -LiteralPath $t.TempFull -NewName $t.FinalName -Force -EA Stop
+                        Add-LogLine "[OK] $($t.OrigName) -> $($t.FinalName)" "[OK] $($t.OrigName) -> $($t.FinalName)" "OK"
+                        Append-Undo ($t.Dir + "|" + $t.FinalName + "|" + $t.TempName)
+                    } catch {
+                        Add-LogLine "[-] Lỗi đổi tên cuối: $($_.Exception.Message)" "[-] Final rename error: $($_.Exception.Message)" "ERR"
+                        try {
+                            Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
+                            Append-Undo ($t.Dir + "|" + $t.OrigName + "|" + $t.TempName)
+                            Add-LogLine " [i] Đã khôi phục tên gốc: $($t.OrigName)" " [i] Restored original name: $($t.OrigName)" "WARN"
+                        } catch {
+                            Add-LogLine " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)" "ERR"
+                            Add-LogLine "      $($t.TempFull)" "      $($t.TempFull)" "ERR"
+                        }
+                    }
+                }
+            }
+
+            return [PSCustomObject]@{ RenamedCount = $cnt; Logs = $logs }
+        }
+
+        function Local:Invoke-QuickRenameWorker($modeKey, $p1 = $null, $p2 = $null, $pairsData = $null) {
+            $res = Invoke-ActionWithSpinner $qrBatchWorker (T "Đang đổi tên hàng loạt..." "Renaming items...") $cYellow 4 @($modeKey, $targetDir, $undoFullPath, $p1, $p2, $pairsData)
+            if ($script:lastTaskCancelled -or $null -eq $res) {
+                Set-Variable -Name renameAborted -Value $true -Scope 1
+                return
+            }
+            $rObj = if ($res -is [array] -and $res.Count -gt 0) { $res[-1] } else { $res }
+            if ($rObj) {
+                Set-Variable -Name batchRenamedCount -Value ([int]$rObj.RenamedCount) -Scope 1
+                foreach ($lg in $rObj.Logs) {
+                    $col = switch ($lg.Kind) {
+                        "OK"   { $cGreen }
+                        "WARN" { $cYellow }
+                        "ERR"  { $cRed }
+                        default { $cWhite }
+                    }
+                    Write-LeftConsole (T $lg.Vi $lg.En) $col
+                }
+            }
+        }
+
+        if ($m -eq "1") {
+            Invoke-QuickRenameWorker "1"
+            if (-not $renameAborted) {
+                Write-RightLog "DECLARED" (T "Đã trích xuất ngoặc tên tệp trong $targetDir" "Ran File Extract Brackets in $targetDir") $cGreen
+            }
+        } elseif ($m -eq "2") {
+            Invoke-QuickRenameWorker "2"
+            if (-not $renameAborted) {
+                Write-RightLog "DECLARED" (T "Đã đánh số thứ tự tệp trong $targetDir" "Ran File Sequential Series in $targetDir") $cGreen
+            }
+        } elseif ($m -eq "3") {
+            $suf = Get-LeftInput (T "Nhập phần đuôi cần xóa (Tệp)" "Enter suffix to remove (File)")
+            if ($script:pendingBreadcrumbNav) { return }
+            if (-not $script:lastActionEscPressed -and $suf) {
+                Invoke-QuickRenameWorker "3" $suf
+                if (-not $renameAborted) {
+                    Write-RightLog "DECLARED" (T "Đã xóa phần đuôi tên tệp trong $targetDir" "Ran File Remove Suffix in $targetDir") $cGreen
+                }
+            } else {
+                $renameAborted = $true
             }
         } elseif ($m -eq "4") {
             $strA = Get-LeftInput (T "Chuỗi cần tìm [A]" "Find string [A]")
-            $strB = Get-LeftInput (T "Chuỗi thay thế [B]" "Replace with [B]")
-            if ($strA) {
-                $ra = [regex]::Escape($strA)
-                Get-ChildItem -LiteralPath $targetDir -File | Where-Object { $_.Name -match $ra } | ForEach-Object {
-                    $nn = $_.Name -replace $ra, $strB; $old = $_.Name
-                    if ($nn -eq $old) { return }
-                    $targetPath = Join-Path $_.DirectoryName $nn
-                    if (Test-Path -LiteralPath $targetPath) {
-                        Write-LeftConsole (T "[-] Trùng tên (bỏ qua): $nn" "[-] Name collision (skipped): $nn") $cYellow
-                        return
+            if ($script:pendingBreadcrumbNav) { return }
+            if (-not $script:lastActionEscPressed -and $strA) {
+                $strB = Get-LeftInput (T "Chuỗi thay thế [B]" "Replace with [B]")
+                if ($script:pendingBreadcrumbNav) { return }
+                if (-not $script:lastActionEscPressed) {
+                    Invoke-QuickRenameWorker "4" $strA $strB
+                    if (-not $renameAborted) {
+                        Write-RightLog "DECLARED" (T "Đã thay thế chuỗi tên tệp trong $targetDir" "Ran File Replace String in $targetDir") $cGreen
                     }
-                    try { Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop; Write-LeftConsole "[OK] $old -> $nn" $cGreen; Add-Content -Path $undoLog -Value ($_.DirectoryName + "|" + $nn + "|" + $old) } catch { Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed }
+                } else {
+                    $renameAborted = $true
                 }
-                Write-RightLog "DECLARED" (T "Đã thay thế chuỗi tên tệp trong $targetDir" "Ran File Replace String in $targetDir") $cGreen
+            } else {
+                $renameAborted = $true
             }
         } elseif ($m -eq "5") {
-            Get-ChildItem -LiteralPath $targetDir -Directory | Where-Object { $_.Name -match '\(([^()]+)\)$' } | ForEach-Object {
-                $nn = [regex]::Match($_.Name, '\(([^()]+)\)$').Groups[1].Value; $old = $_.Name
-                if ($nn -eq $old) { return }
-                $targetPath = Join-Path $_.Parent.FullName $nn
-                if (Test-Path -LiteralPath $targetPath) {
-                    Write-LeftConsole (T "[-] Trùng tên thư mục (bỏ qua): $nn" "[-] Folder collision (skipped): $nn") $cYellow
-                    return
-                }
-                try { Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop; Write-LeftConsole "[OK] $old -> $nn" $cGreen; Add-Content -Path $undoLog -Value ($_.Parent.FullName + "|" + $nn + "|" + $old) } catch { Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed }
+            Invoke-QuickRenameWorker "5"
+            if (-not $renameAborted) {
+                Write-RightLog "DECLARED" (T "Đã trích xuất ngoặc tên thư mục trong $targetDir" "Ran Folder Extract Brackets in $targetDir") $cGreen
             }
-            Write-RightLog "DECLARED" (T "Đã trích xuất ngoặc tên thư mục trong $targetDir" "Ran Folder Extract Brackets in $targetDir") $cGreen
         } elseif ($m -eq "6") {
             $suf = Get-LeftInput (T "Nhập phần đuôi cần xóa (Thư mục)" "Enter suffix to remove (Folder)")
-            if ($suf) {
-                $rx = [regex]::Escape($suf)
-                Get-ChildItem -LiteralPath $targetDir -Directory | Where-Object { $_.Name -match ($rx + '$') } | ForEach-Object {
-                    $nn = $_.Name -replace ($rx + '$'), ''; $old = $_.Name
-                    if ($nn -eq $old) { return }
-                    $targetPath = Join-Path $_.Parent.FullName $nn
-                    if (Test-Path -LiteralPath $targetPath) {
-                        Write-LeftConsole (T "[-] Trùng tên thư mục (bỏ qua): $nn" "[-] Folder collision (skipped): $nn") $cYellow
-                        return
-                    }
-                    try { Rename-Item -LiteralPath $_.FullName -NewName $nn -Force -EA Stop; Write-LeftConsole "[OK] $old -> $nn" $cGreen; Add-Content -Path $undoLog -Value ($_.Parent.FullName + "|" + $nn + "|" + $old) } catch { Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed }
+            if ($script:pendingBreadcrumbNav) { return }
+            if (-not $script:lastActionEscPressed -and $suf) {
+                Invoke-QuickRenameWorker "6" $suf
+                if (-not $renameAborted) {
+                    Write-RightLog "DECLARED" (T "Đã xóa phần đuôi tên thư mục trong $targetDir" "Ran Folder Remove Suffix in $targetDir") $cGreen
                 }
-                Write-RightLog "DECLARED" (T "Đã xóa phần đuôi tên thư mục trong $targetDir" "Ran Folder Remove Suffix in $targetDir") $cGreen
+            } else {
+                $renameAborted = $true
             }
         } elseif ($m -eq "7") {
             $txtPath = Get-LeftInput (T "Nhập đường dẫn tệp danh sách (.txt)" "Enter path to .txt file with names")
-            $txtPath = $txtPath.Trim('"')
-            if (Test-Path $txtPath) {
-                $names = @(Get-Content -LiteralPath $txtPath | Where-Object { $_.Trim().Length -gt 0 })
-                $items = @(Get-ChildItem -LiteralPath $targetDir -File | Sort-Object @{e={[regex]::Replace($_.BaseName, '\d+', [System.Text.RegularExpressions.MatchEvaluator]{param($match) $match.Value.PadLeft(10, '0')})}}, Name)
-                $count = [math]::Min($names.Count, $items.Count)
-                # Preview
-                $pairs = @()
-                for ($k = 0; $k -lt $count; $k++) {
-                    $newName = $names[$k].Trim()
-                    if (-not $newName.EndsWith($items[$k].Extension)) { $newName += $items[$k].Extension }
-                    $pairs += @{ Old = $items[$k].Name; New = $newName; Full = $items[$k].FullName; Dir = $items[$k].DirectoryName }
-                    Write-LeftConsole "  $($items[$k].Name)  ->  $newName" $cWhite
-                }
-                Write-LeftConsole ""
-                Write-LeftConsole (T "  Tổng cộng: $count mục sẽ được đổi tên." "  Total: $count items will be renamed.") $cCyan
-                $confirm = Wait-SingleKey (T "Xác nhận đổi tên?" "Confirm rename?") @('Y','N')
-                if ($confirm -eq 'Y') {
-                    # Pass 1: Đổi tất cả sang tên tạm để tránh va chạm chéo / hoán đổi tên (Fix #3)
-                    $tempEntries = @()
-                    $tempCounter = 0
-                    foreach ($p in $pairs) {
-                        if ($p.New -eq $p.Old) { continue }
-                        $tempCounter++
-                        $tempName = "__WCAO_TMP_{0}_{1}__" -f $tempCounter, [guid]::NewGuid().ToString('N').Substring(0,8)
-                        $tempFull = Join-Path $p.Dir $tempName
-                        try {
-                            Rename-Item -LiteralPath $p.Full -NewName $tempName -Force -EA Stop
-                            $tempEntries += @{ TempFull = $tempFull; TempName = $tempName; FinalName = $p.New; OrigName = $p.Old; Dir = $p.Dir }
-                        } catch {
-                            Write-LeftConsole (T "[-] Lỗi đổi tên tạm: $($_.Exception.Message)" "[-] Temp rename error: $($_.Exception.Message)") $cRed
+            if ($script:pendingBreadcrumbNav) { return }
+            if (-not $script:lastActionEscPressed -and $txtPath) {
+                $txtPath = $txtPath.Trim('"').Trim()
+                if ($txtPath -and (Test-Path -LiteralPath $txtPath -PathType Leaf)) {
+                    $names = @(Get-Content -LiteralPath $txtPath -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 })
+                    $items = @(Get-ChildItem -LiteralPath $targetDir -File | Sort-Object @{e={[regex]::Replace($_.BaseName, '\d+', [System.Text.RegularExpressions.MatchEvaluator]{param($match) $match.Value.PadLeft(10, '0')})}}, Name)
+                    $count = [math]::Min($names.Count, $items.Count)
+                    # Preview (capped at 10 items)
+                    $pairs = @()
+                    for ($k = 0; $k -lt $count; $k++) {
+                        $newName = $names[$k].Trim()
+                        if (-not $newName.EndsWith($items[$k].Extension)) { $newName += $items[$k].Extension }
+                        $pairs += @{ Old = $items[$k].Name; New = $newName; Full = $items[$k].FullName; Dir = $items[$k].DirectoryName }
+                        if ($k -lt 10) {
+                            Write-LeftConsole "  $($items[$k].Name)  ->  $newName" $cWhite
+                        } elseif ($k -eq 10) {
+                            Write-LeftConsole (T "  ... (+$($count - 10) mục khác)" "  ... (+$($count - 10) more items)") $cDim
                         }
                     }
-                    # Pass 2: Đổi từ tên tạm sang tên đích cuối cùng
-                    foreach ($t in $tempEntries) {
-                        $finalFull = Join-Path $t.Dir $t.FinalName
-                        try {
-                            if (Test-Path -LiteralPath $finalFull) {
-                                Write-LeftConsole (T "[-] Trùng tên cuối cùng (bỏ qua): $($t.FinalName)" "[-] Final name collision (skipped): $($t.FinalName)") $cYellow
-                                try {
-                                    Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
-                                    Write-LeftConsole (T " [i] Đã khôi phục tên gốc: $($t.OrigName)" " [i] Restored original name: $($t.OrigName)") $cYellow
-                                } catch {
-                                    Write-LeftConsole (T " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)") $cRed
-                                    Write-LeftConsole "      $($t.TempFull)" $cRed
-                                }
-                                continue
-                            }
-                            Rename-Item -LiteralPath $t.TempFull -NewName $t.FinalName -Force -EA Stop
-                            Write-LeftConsole "[OK] $($t.OrigName) -> $($t.FinalName)" $cGreen
-                            Add-Content -Path $undoLog -Value ($t.Dir + "|" + $t.FinalName + "|" + $t.OrigName)
-                        } catch {
-                            Write-LeftConsole (T "[-] Lỗi đổi tên cuối: $($_.Exception.Message)" "[-] Final rename error: $($_.Exception.Message)") $cRed
-                            try {
-                                Rename-Item -LiteralPath $t.TempFull -NewName $t.OrigName -Force -EA Stop
-                                Write-LeftConsole (T " [i] Đã khôi phục tên gốc: $($t.OrigName)" " [i] Restored original name: $($t.OrigName)") $cYellow
-                            } catch {
-                                Write-LeftConsole (T " [!!] CẢNH BÁO: Tệp vẫn ở tên tạm: $($t.TempName)" " [!!] WARNING: File remains with temp name: $($t.TempName)") $cRed
-                                Write-LeftConsole "      $($t.TempFull)" $cRed
-                            }
+                    Write-LeftConsole ""
+                    Write-LeftConsole (T "  Tổng cộng: $count mục sẽ được đổi tên." "  Total: $count items will be renamed.") $cCyan
+                    $confirm = Wait-SingleKey (T "Xác nhận đổi tên?" "Confirm rename?") @('Y','N')
+                    if ($script:pendingBreadcrumbNav) { return }
+                    if ($confirm -eq 'Y') {
+                        Invoke-QuickRenameWorker "7" $null $null $pairs
+                        if (-not $renameAborted) {
+                            Write-RightLog "DECLARED" (T "Đã đổi tên $count tệp từ danh sách $txtPath" "Renamed $count files from $txtPath") $cGreen
                         }
+                    } else {
+                        $renameAborted = $true
+                        Write-LeftConsole (T " [i] Đã hủy đổi tên." " [i] Rename cancelled.") $cYellow
                     }
-                    Write-RightLog "DECLARED" (T "Đã đổi tên $count tệp từ danh sách $txtPath" "Renamed $count files from $txtPath") $cGreen
                 } else {
-                    Write-LeftConsole (T " [i] Đã hủy đổi tên." " [i] Rename cancelled.") $cYellow
+                    $renameAborted = $true
+                    Write-LeftConsole (T " [-] Tệp danh sách không tồn tại!" " [-] .txt file not found!") $cRed
                 }
             } else {
-                Write-LeftConsole (T " [-] Tệp danh sách không tồn tại!" " [-] .txt file not found!") $cRed
+                $renameAborted = $true
             }
         } elseif ($m -eq "8") {
             Write-LeftConsole (T " [1] Đổi tên từng tệp" " [1] Step-by-Step Files") $cWhite
             Write-LeftConsole (T " [2] Đổi tên từng thư mục" " [2] Step-by-Step Folders") $cWhite
-            $subM = Wait-SingleKey (T "Chọn đối tượng [1-2]" "Select target [1-2]") @('1', '2')
+            $subM = Wait-SingleKey $null @('1', '2')
+            if ($script:pendingBreadcrumbNav) { return }
             if ($subM -in @('1', '2')) {
+                Append-Utf8NoBomLine $undoFullPath "---BATCH_START---"
                 $isDir = ($subM -eq '2')
                 $items = if ($isDir) { @(Get-ChildItem -LiteralPath $targetDir -Directory) } else { @(Get-ChildItem -LiteralPath $targetDir -File) }
                 $idx = 0
+                $stepCancelledEarly = $false
                 while ($idx -ge 0 -and $idx -lt $items.Count) {
                     $cur = $items[$idx]
                     Write-LeftConsole "[$($idx+1)/$($items.Count)] $($cur.Name)" $cLightCyan
                     $inp = Get-LeftInput (T "Tên mới (gõ 's' bỏ qua, 'exit' dừng lại)" "New name (type 's' skip, 'exit' stop)")
-                    if ($inp -match '^(exit|quit)$') { break }
+                    if ($script:pendingBreadcrumbNav) { $stepCancelledEarly = $true; break }
+                    if ($script:lastActionEscPressed -or $inp -match '^(exit|quit)$') { $stepCancelledEarly = $true; break }
                     if ($inp -eq 's' -or [string]::IsNullOrWhiteSpace($inp)) { $idx++; continue }
-                    $nn = $inp
+                    $nn = $inp.Trim()
                     if (-not $isDir -and -not $nn.EndsWith($cur.Extension)) { $nn += $cur.Extension }
+                    if (-not (Test-ValidRenameFileName $nn $cur.Name)) {
+                        Write-LeftConsole (T "[-] Tên không hợp lệ, vui lòng chọn tên khác!" "[-] Invalid file name, please choose another!") $cRed
+                        continue
+                    }
                     $targetPath = if ($isDir) { Join-Path $cur.Parent.FullName $nn } else { Join-Path $cur.DirectoryName $nn }
                     if ((Test-Path -LiteralPath $targetPath) -and $cur.Name -ne $nn) {
                         Write-LeftConsole (T "[-] Tên đã tồn tại, vui lòng chọn tên khác!" "[-] Name already exists, please choose another!") $cYellow
@@ -7642,20 +8075,45 @@ function Invoke-QuickRenamePro {
                     }
                     try {
                         Rename-Item -LiteralPath $cur.FullName -NewName $nn -Force -EA Stop
+                        $batchRenamedCount++
                         Write-LeftConsole "[OK] $($cur.Name) -> $nn" $cGreen
-                        Add-Content -Path $undoLog -Value ($(if ($isDir) { $cur.Parent.FullName } else { $cur.DirectoryName }) + "|" + $nn + "|" + $cur.Name)
+                        $undoLine = $(if ($isDir) { $cur.Parent.FullName } else { $cur.DirectoryName }) + "|" + $nn + "|" + $cur.Name
+                        Append-Utf8NoBomLine $undoFullPath $undoLine
                     } catch {
                         Write-LeftConsole (T "[-] Lỗi đổi tên: $($_.Exception.Message)" "[-] Rename error: $($_.Exception.Message)") $cRed
                     } finally {
                         $idx++
                     }
                 }
-                Write-RightLog "DECLARED" (T "Đã hoàn thành đổi tên từng mục trong $targetDir" "Completed Step-by-Step Rename in $targetDir") $cGreen
+                if ($stepCancelledEarly -and $batchRenamedCount -eq 0) {
+                    $renameAborted = $true
+                } else {
+                    Write-RightLog "DECLARED" (T "Đã hoàn thành đổi tên từng mục trong $targetDir" "Completed Step-by-Step Rename in $targetDir") $cGreen
+                }
+            } else {
+                $renameAborted = $true
             }
         }
-        Write-LeftConsole ""
-        Write-LeftConsole (T " [OK] Thao tác đổi tên hoàn tất!" " [OK] Rename operation completed!") $cCyan
-        Set-Activity "OK" (T "Hoàn thành: Đổi tên hàng loạt" "Done: Quick Rename") $cGreen
+        if ($batchRenamedCount -eq 0 -and (Test-Path -LiteralPath $undoFullPath)) {
+            try {
+                $uLines = @(Get-Content -LiteralPath $undoFullPath -Encoding UTF8)
+                if ($uLines.Count -gt 0 -and $uLines[$uLines.Count - 1] -eq '---BATCH_START---') {
+                    if ($uLines.Count -eq 1) {
+                        Remove-Item -LiteralPath $undoFullPath -Force -EA SilentlyContinue
+                    } else {
+                        Write-Utf8NoBomLines $undoFullPath $uLines[0..($uLines.Count - 2)]
+                    }
+                }
+            } catch {}
+        }
+        if ($script:pendingBreadcrumbNav) { return }
+        if ($renameAborted) {
+            Set-Activity "!" (T "Đã hủy đổi tên" "Rename cancelled") $cYellow
+        } else {
+            Write-LeftConsole ""
+            Write-LeftConsole (T " [OK] Thao tác đổi tên hoàn tất!" " [OK] Rename operation completed!") $cCyan
+            Set-Activity "OK" (T "Hoàn thành: Đổi tên hàng loạt" "Done: Quick Rename") $cGreen
+        }
         Wait-LeftReturn
     }
 }
@@ -7665,38 +8123,44 @@ function Invoke-RemoveWindowsOld() {
     Write-DebugLog "&&" "[5.5] Invoking Remove Windows.old..."
     if (-not (Require-ExpertOrBlock "XÓA THƯ MỤC WINDOWS.OLD" "REMOVE WINDOWS.OLD FOLDER")) { return }
     if (-not (Require-AdminOrPrompt "XÓA THƯ MỤC WINDOWS.OLD" "REMOVE WINDOWS.OLD FOLDER")) { return }
-    Start-ActionView "XÓA THƯ MỤC WINDOWS.OLD" $cPurp "REMOVE WINDOWS.OLD FOLDER"
+    Start-ActionView "XÓA THƯ MỤC WINDOWS.OLD" $cPurp "REMOVE WINDOWS.OLD FOLDER" -IdleMode
     $wOld = "$sysDrive\Windows.old"
-    if (Test-Path $wOld) {
+    if (Test-Path -LiteralPath $wOld) {
         $conf = Get-LeftInput (T "Gõ 'YES' để xác nhận xóa" "Type 'YES' to confirm")
-        if ($conf -ne "YES") { return }
-        Write-LeftConsoleProgress (T "Đang tiếp quản quyền thư mục Windows.old..." "Taking ownership of Windows.old...") $cYellow
-        Run-And-LogCommand "takeown" "/F `"$wOld`" /R /D Y" | Out-Null
-        Update-LeftConsoleLine (T " [OK] Đã tiếp quản quyền sở hữu." " [OK] Ownership acquired.") $cGreen
-
-        Write-LeftConsoleProgress (T "Đang cấp toàn quyền thư mục..." "Granting permissions...") $cYellow
-        Run-And-LogCommand "icacls" "`"$wOld`" /grant *S-1-5-32-544:F /T" | Out-Null
-        Update-LeftConsoleLine (T " [OK] Đã cấp quyền hoàn tất." " [OK] Permissions granted.") $cGreen
-
-        $msgDelOld = T "Đang xóa thư mục Windows.old..." "Deleting Windows.old folder..."
-        Invoke-ScriptWithSpinner { Remove-Item -LiteralPath $wOld -Recurse -Force -EA SilentlyContinue } $msgDelOld $cYellow
+        if ($script:pendingBreadcrumbNav -or $script:lastActionEscPressed -or $conf -ne "YES") { return }
+        $oldCancelled = $false
+        Enter-BatchTask
+        try {
+            Write-LeftConsoleProgress (T "Đang tiếp quản quyền thư mục Windows.old..." "Taking ownership of Windows.old...") $cYellow
+            Run-And-LogCommand "takeown" "/F `"$wOld`" /R /D Y" | Out-Null
+            if ($script:lastTaskCancelled) { $oldCancelled = $true }
+            else {
+                Update-LeftConsoleLine (T " [OK] Đã tiếp quản quyền sở hữu." " [OK] Ownership acquired.") $cGreen
+                Write-LeftConsoleProgress (T "Đang cấp toàn quyền thư mục..." "Granting permissions...") $cYellow
+                Run-And-LogCommand "icacls" "`"$wOld`" /grant *S-1-5-32-544:F /T" | Out-Null
+                if ($script:lastTaskCancelled) { $oldCancelled = $true }
+                else {
+                    Update-LeftConsoleLine (T " [OK] Đã cấp quyền hoàn tất." " [OK] Permissions granted.") $cGreen
+                    $msgDelOld = T "Đang xóa thư mục Windows.old..." "Deleting Windows.old folder..."
+                    Invoke-ScriptWithSpinner { Remove-Item -LiteralPath "$env:SystemDrive\Windows.old" -Recurse -Force -EA SilentlyContinue } $msgDelOld $cYellow
+                    if ($script:lastTaskCancelled) { $oldCancelled = $true }
+                }
+            }
+        } finally {
+            Exit-BatchTask
+        }
+        if ($oldCancelled) {
+            Set-Activity "!" (T "Đã dừng: Xóa Windows.old" "Stopped: Remove Windows.old") $cYellow
+            Wait-LeftReturn
+            return
+        }
         Update-LeftConsoleLine (T " [OK] Đã xóa thư mục Windows.old." " [OK] Windows.old removed.") $cGreen
         Set-Activity "OK" (T "Hoàn thành: Xóa Windows.old" "Done: Removed Windows.old") $cGreen
-        } else {
-        $renderNotFound = {
-            Clear-LeftPane
+        Wait-LeftReturn
+    } else {
         Write-LeftConsole (T " [!] Không tìm thấy thư mục Windows.old." " [!] Windows.old not found.") $cYellow
         Set-Activity "!" (T "Không tìm thấy Windows.old" "Windows.old not found") $cYellow
-            Show-LeftBackButton
-            Draw-FooterBar
-        }
-        $global:onLanguageChanged = $renderNotFound
-        try {
-            & $renderNotFound
-            Wait-LeftReturn
-        } finally {
-            $global:onLanguageChanged = $null
-        }
+        Wait-LeftReturn
     }
 }
 
@@ -7711,6 +8175,43 @@ function Invoke-WingetDashboard() {
     $script:maxWingetOffset = 0
     $script:isDraggingWingetScroll = $false
 
+    function Local:Update-WingetHeader() {
+        $isVi = ($global:selectedLang -eq "Vietnamese")
+        $hName = if ($isVi) { "Tên" } else { "Name" }
+        $hId   = if ($isVi) { "ID" } else { "Id" }
+        $hUpd  = if ($isVi) { "Cập nhật" } else { "Update" }
+
+        $maxNameLen = $hName.Length
+        $maxIdLen   = $hId.Length
+        $maxUpdLen  = $hUpd.Length
+
+        foreach ($app in $script:wingetAppList) {
+            if ($app.Name.Length -gt $maxNameLen) { $maxNameLen = $app.Name.Length }
+            if ($app.Id.Length -gt $maxIdLen)     { $maxIdLen = $app.Id.Length }
+            if ($app.Update.Length -gt $maxUpdLen) { $maxUpdLen = $app.Update.Length }
+        }
+
+        $script:colNameW = $maxNameLen + 2
+        $script:colIdW   = $maxIdLen + 2
+        $script:hdrRaw = ($hName).PadRight($script:colNameW) + ($hId).PadRight($script:colIdW) + $hUpd
+
+        for ($idx = 0; $idx -lt $script:wingetAppList.Count; $idx++) {
+            $app = $script:wingetAppList[$idx]
+            $app.FullRow = $app.Name.PadRight($script:colNameW) + $app.Id.PadRight($script:colIdW) + $app.Update
+            $app.IdStart = $script:colNameW
+            $app.IdLen   = $app.Id.Length
+        }
+
+        $script:maxRowLen = 38
+        if ($script:hdrRaw.Length -gt $script:maxRowLen) { $script:maxRowLen = $script:hdrRaw.Length }
+        foreach ($app in $script:wingetAppList) {
+            if ($app.FullRow.Length -gt $script:maxRowLen) {
+                $script:maxRowLen = $app.FullRow.Length
+            }
+        }
+        $script:maxWingetOffset = [math]::Max(0, $script:maxRowLen - 38)
+    }
+
     function Local:Query-WingetUpdates() {
         for ($r = 5; $r -le 21; $r++) {
             Set-CursorPos 2 $r
@@ -7719,7 +8220,13 @@ function Invoke-WingetDashboard() {
         $leftConsoleLines.Clear()
         $global:currentProgressMsg = $null
         Write-RightLog "IN" (T "Đang kiểm tra các bản cập nhật ứng dụng qua Winget..." "Checking for application updates via Winget...") $cYellow
-        $script:wingetAppList = @()
+        $script:wingetAppList = [System.Collections.Generic.List[hashtable]]::new()
+        $script:colNameW = 6
+        $script:colIdW   = 4
+        $isViHdr = ($global:selectedLang -eq "Vietnamese")
+        $script:hdrRaw   = if ($isViHdr) { ("Tên").PadRight(6) + ("ID").PadRight(4) + "Cập nhật" } else { ("Name").PadRight(6) + ("Id").PadRight(4) + "Update" }
+        $script:maxRowLen = 38
+        $script:maxWingetOffset = 0
 
         $rawLines = Invoke-ActionWithSpinner {
             [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -7789,13 +8296,13 @@ function Invoke-WingetDashboard() {
                 if (-not $avail) { continue }
 
                 $updStr = if ($avail) { "$ver -> $avail" } else { $ver }
-                $script:wingetAppList += @{
+                $script:wingetAppList.Add(@{
                     Name = $name
                     Id = $id
                     Version = $ver
                     Available = $avail
                     Update = $updStr
-                }
+                })
             }
         } else {
             foreach ($line in $outLines) {
@@ -7809,36 +8316,7 @@ function Invoke-WingetDashboard() {
             }
         }
 
-        # Dynamic column sizing based on longest items
-        $maxNameLen = 4  # "Name".Length
-        $maxIdLen   = 2  # "Id".Length
-        $maxUpdLen  = 6  # "Update".Length
-
-        foreach ($app in $script:wingetAppList) {
-            if ($app.Name.Length -gt $maxNameLen) { $maxNameLen = $app.Name.Length }
-            if ($app.Id.Length -gt $maxIdLen)     { $maxIdLen = $app.Id.Length }
-            if ($app.Update.Length -gt $maxUpdLen) { $maxUpdLen = $app.Update.Length }
-        }
-
-        $script:colNameW = $maxNameLen + 2
-        $script:colIdW   = $maxIdLen + 2
-        $script:hdrRaw = ("Name").PadRight($script:colNameW) + ("Id").PadRight($script:colIdW) + "Update"
-
-        for ($idx = 0; $idx -lt $script:wingetAppList.Count; $idx++) {
-            $app = $script:wingetAppList[$idx]
-            $app.FullRow = $app.Name.PadRight($script:colNameW) + $app.Id.PadRight($script:colIdW) + $app.Update
-            $app.IdStart = $script:colNameW
-            $app.IdLen   = $app.Id.Length
-        }
-
-        $script:maxRowLen = 38
-        if ($script:hdrRaw.Length -gt $script:maxRowLen) { $script:maxRowLen = $script:hdrRaw.Length }
-        foreach ($app in $script:wingetAppList) {
-            if ($app.FullRow.Length -gt $script:maxRowLen) {
-                $script:maxRowLen = $app.FullRow.Length
-            }
-        }
-        $script:maxWingetOffset = [math]::Max(0, $script:maxRowLen - 38)
+        Update-WingetHeader
         Set-Activity "OK" (T "Tìm thấy $($script:wingetAppList.Count) ứng dụng" "Found $($script:wingetAppList.Count) upgrade(s)") $cGreen
         if ($script:wingetAppList.Count -eq 0) {
             if ($headerIdx -ge 0 -or $isNoUpdate) {
@@ -7846,7 +8324,7 @@ function Invoke-WingetDashboard() {
             }
         } else {
             Write-RightLog "OUT" (T "Tìm thấy $($script:wingetAppList.Count) bản cập nhật ứng dụng khả dụng." "Found $($script:wingetAppList.Count) available application update(s).") $cGreen
-            Write-RightLog "INFO" (T "[i] Bạn có thể click chuột vào ID ứng dụng để sao chép vào Clipboard." "[i] Click an App ID to copy ID to Clipboard.") $cLightCyan
+            Write-RightLog "INFO" (T "[i] Bạn có thể nhấp chuột vào ID ứng dụng để sao chép vào Clipboard." "[i] Click an App ID to copy ID to Clipboard.") $cLightCyan
         }
     }
 
@@ -7863,8 +8341,6 @@ function Invoke-WingetDashboard() {
     $lastBlinkTick = [Environment]::TickCount
     $hoverControl = "NONE" # PAN_LEFT, PAN_RIGHT, PAN_THUMB, PAN_TRACK, ACT_1, ACT_2, ACT_3, ACT_4, APP_ID, BACK_BTN, V_SCROLL
     $hoverRowIdx = -1
-    $isLeftMouseDown = $false
-    $lastHoldTick = 0
     $script:isDraggingWingetVScroll = $false
 
     # --- [5.9.1] Winget: Update All ---
@@ -7875,15 +8351,20 @@ function Invoke-WingetDashboard() {
         } else {
             Write-RightLog "WINGET" (T "Bắt đầu cập nhật toàn bộ $($script:wingetAppList.Count) ứng dụng..." "Updating all $($script:wingetAppList.Count) app(s)...") $cYellow
             $upCancelled = $false
-            foreach ($app in $script:wingetAppList) {
-                Write-LeftConsoleProgress (T "Đang cập nhật $($app.Id)..." "Updating $($app.Id)...") $cYellow
-                $upRes = Run-And-LogCommand "winget" "upgrade --id=`"$($app.Id)`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
-                if ($upRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
-                    $upCancelled = $true
-                    Write-RightLog "WARN" (T "Đã dừng cập nhật tại: $($app.Id)" "Upgrade stopped at: $($app.Id)") $cYellow
-                    break
+            Enter-BatchTask
+            try {
+                foreach ($app in $script:wingetAppList) {
+                    Write-LeftConsoleProgress (T "Đang cập nhật $($app.Id)..." "Updating $($app.Id)...") $cYellow
+                    $upRes = Run-And-LogCommand "winget" "upgrade --id=`"$($app.Id)`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
+                    if ($upRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
+                        $upCancelled = $true
+                        Write-RightLog "WARN" (T "Đã dừng cập nhật tại: $($app.Id)" "Upgrade stopped at: $($app.Id)") $cYellow
+                        break
+                    }
+                    Write-RightLog "WINGET" (T "Hoàn tất: $($app.Id)" "Updated: $($app.Id)") $cGreen
                 }
-                Write-RightLog "WINGET" (T "Hoàn tất: $($app.Id)" "Updated: $($app.Id)") $cGreen
+            } finally {
+                Exit-BatchTask
             }
             if ($upCancelled) {
                 Set-Activity "!" (T "Đã dừng cập nhật ứng dụng" "Stopped: Winget Upgrade") $cYellow
@@ -8132,6 +8613,12 @@ function Invoke-WingetDashboard() {
         }
     }
 
+    $global:onLanguageChanged = {
+        Update-WingetHeader
+        Draw-FooterBar
+        Render-Dashboard
+    }
+
     Render-Dashboard $true
 
     # Event Loop
@@ -8141,27 +8628,67 @@ function Invoke-WingetDashboard() {
 
     $running = $true
     $wasLeft = $false
+
+    function Local:Invoke-OpenInstallPackagesSubView() {
+        Invoke-WingetInstallPackages
+        Lock-Input 300
+        if ($hInput) { try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {} }
+        Set-Variable -Name wasLeft -Value $true -Scope 1
+        Set-Variable -Name hoverControl -Value "NONE" -Scope 1
+        if ($script:pendingBreadcrumbNav -or ($global:navTarget -and $global:navTarget -ne "WINGET")) {
+            Set-Variable -Name running -Value $false -Scope 1
+            return $false
+        }
+        $global:navTarget = $null
+        if ($global:actionBreadcrumbs.Count -gt 1) {
+            $global:actionBreadcrumbs.RemoveAt($global:actionBreadcrumbs.Count - 1)
+        }
+        Start-ActionView "CÔNG CỤ WINGET" $cCyan "WINGET POWER TOOLS"
+        Set-Activity "OK" (T "Tìm thấy $($script:wingetAppList.Count) ứng dụng" "Found $($script:wingetAppList.Count) upgrade(s)") $cGreen
+        $global:onLanguageChanged = {
+            Update-WingetHeader
+            Draw-FooterBar
+            Render-Dashboard
+        }
+        Draw-StatusPane
+        Render-Dashboard
+        Write-RightLog "$" (T "Quay lại Bảng điều khiển Winget" "Returned to Winget Dashboard") $cDim
+        return $true
+    }
+
+    function Local:Invoke-PasteToInlineInput() {
+        $clip = ""
+        try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+            $clip = [System.Windows.Forms.Clipboard]::GetText()
+        } catch {}
+        if ($clip) {
+            $clean = $clip -replace "[\r\n]", ""
+            $newBuf = $inputBuffer.Substring(0, $cursorPos) + $clean + $inputBuffer.Substring($cursorPos)
+            Set-Variable -Name inputBuffer -Value $newBuf -Scope 1
+            Set-Variable -Name cursorPos -Value ($cursorPos + $clean.Length) -Scope 1
+            Set-Variable -Name cursorVisible -Value $true -Scope 1
+            Set-Variable -Name lastBlinkTick -Value ([Environment]::TickCount) -Scope 1
+            Render-Dashboard
+        }
+    }
+
     try {
     while ($running) {
         Start-Sleep -Milliseconds 25
         $now = [Environment]::TickCount
 
         # Flash reset
-        if ($flashIdx -ge 0 -and ($now - $flashTick) -gt 350) {
+        if ($flashIdx -ge 0 -and [math]::Abs($now - $flashTick) -gt 350) {
             $flashIdx = -1
             Render-Dashboard
         }
 
         # Cursor blink
-        if ($inlineInputOpen -and ($now - $lastBlinkTick) -gt 450) {
+        if ($inlineInputOpen -and [math]::Abs($now - $lastBlinkTick) -gt 450) {
             $cursorVisible = -not $cursorVisible
             $lastBlinkTick = $now
             Render-Dashboard
-        }
-
-        # Hold drag refresh
-        if ($isLeftMouseDown -and $script:isDraggingWingetScroll -and ($now - $lastHoldTick) -gt 55) {
-            $lastHoldTick = $now
         }
 
         # Read Console Events
@@ -8216,10 +8743,7 @@ function Invoke-WingetDashboard() {
                     $isLeftClick = ($isLeft -and -not $wasLeft)
                     $wasLeft = $isLeft
 
-                    if ($isLeft) {
-                        $isLeftMouseDown = $true
-                    } else {
-                        $isLeftMouseDown = $false
+                    if (-not $isLeft) {
                         $script:isDraggingWingetScroll = $false
                         $script:isDraggingWingetVScroll = $false
                     }
@@ -8280,17 +8804,8 @@ function Invoke-WingetDashboard() {
                     }
 
                     # Top Bar / Back button hover
-                    $gTarget = Get-HoverTarget $posX $posY
-                    if ($gTarget -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $gTarget
-                        if ($gTarget.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $gTarget.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($gTarget.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $gTarget.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $gTarget.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                    }
+                    Update-GlobalHover $posX $posY | Out-Null
+                    $gTarget = $script:currentHoverTarget
                     if ($gTarget -eq "BACK_BTN") {
                         $newControl = "BACK_BTN"
                     } elseif ($gTarget.StartsWith("BREADCRUMB_")) {
@@ -8335,7 +8850,7 @@ function Invoke-WingetDashboard() {
 
                     # Click Handling (on Left Down leading edge)
                     if ($isLeftClick) {
-                        if ($newControl -eq "APP_ID" -and $newRowIdx -ge 0) {
+                        if ($newControl -eq "APP_ID" -and $newRowIdx -ge 0 -and $newRowIdx -lt $script:wingetAppList.Count) {
                             $app = $script:wingetAppList[$newRowIdx]
                             try {
                                 Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
@@ -8369,24 +8884,7 @@ function Invoke-WingetDashboard() {
                             $vertOffset = 0
                             Render-Dashboard
                         } elseif ($newControl -eq "ACT_3") {
-                            Invoke-WingetInstallPackages
-                            Lock-Input 300
-                            if ($hInput) { try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {} }
-                            $wasLeft = $true
-                            $hoverControl = "NONE"
-                            if ($global:navTarget -and $global:navTarget -ne "WINGET") {
-                                $running = $false
-                                break
-                            }
-                            $global:navTarget = $null
-                            if ($global:actionBreadcrumbs.Count -gt 1) {
-                                $global:actionBreadcrumbs.RemoveAt($global:actionBreadcrumbs.Count - 1)
-                            }
-                            Start-ActionView "CÔNG CỤ WINGET" $cCyan "WINGET POWER TOOLS"
-                            Set-Activity "OK" (T "Tìm thấy $($script:wingetAppList.Count) ứng dụng" "Found $($script:wingetAppList.Count) upgrade(s)") $cGreen
-                            Draw-StatusPane
-                            Render-Dashboard
-                            Write-RightLog "$" (T "Quay lại Bảng điều khiển Winget" "Returned to Winget Dashboard") $cDim
+                            if (-not (Invoke-OpenInstallPackagesSubView)) { break }
                         } elseif ($newControl -eq "BACK_BTN") {
                             Lock-Input 300
                             Write-RightLog "$" (T "Đã thoát Công cụ Winget" "Exited Winget Dashboard") $cDim
@@ -8394,31 +8892,19 @@ function Invoke-WingetDashboard() {
                             break
                         } elseif ($gTarget.StartsWith("TOP_") -or $gTarget.StartsWith("LANG_") -or $gTarget.StartsWith("LOG_") -or $gTarget.StartsWith("STATUS_") -or $gTarget.StartsWith("BREADCRUMB_")) {
                             $res = Handle-GlobalClick $posX $posY
-                            if ($res -eq "BREADCRUMB_NAV") {
-                                if ($global:navTarget -and $global:navTarget -ne "WINGET") {
+                            if ($res -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav) {
+                                if ($script:pendingBreadcrumbNav -or ($global:navTarget -and $global:navTarget -ne "WINGET")) {
                                     $running = $false
                                     break
                                 }
                             }
-                            Render-Dashboard
+                            if ($running) { Render-Dashboard }
                         }
                     }
 
                     # Right Click Paste
                     if ($isRight -and $inlineInputOpen) {
-                        $clip = ""
-                        try {
-                            Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-                            $clip = [System.Windows.Forms.Clipboard]::GetText()
-                        } catch {}
-                        if ($clip) {
-                            $clean = $clip -replace "[\r\n]", ""
-                            $inputBuffer = $inputBuffer.Substring(0, $cursorPos) + $clean + $inputBuffer.Substring($cursorPos)
-                            $cursorPos += $clean.Length
-                            $cursorVisible = $true
-                            $lastBlinkTick = [Environment]::TickCount
-                            Render-Dashboard
-                        }
+                        Invoke-PasteToInlineInput
                     }
                 }
 
@@ -8432,6 +8918,7 @@ function Invoke-WingetDashboard() {
                         if ($uChar -eq '1') {
                             Invoke-UpgradeAllApps
                         } elseif ($uChar -eq '2') {
+                            Write-RightLog "WINGET" (T "Nhập ID ứng dụng cần cập nhật (cách nhau bởi dấu cách nếu nhiều ID)..." "Enter App ID(s) to update (separated by space)...") $cWhite
                             $inlineInputOpen = $true
                             $inputBuffer = ""
                             $cursorPos = 0
@@ -8439,24 +8926,7 @@ function Invoke-WingetDashboard() {
                             $lastBlinkTick = [Environment]::TickCount
                             Render-Dashboard
                         } elseif ($uChar -eq '3') {
-                            Invoke-WingetInstallPackages
-                            Lock-Input 300
-                            if ($hInput) { try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {} }
-                            $wasLeft = $true
-                            $hoverControl = "NONE"
-                            if ($global:navTarget -and $global:navTarget -ne "WINGET") {
-                                $running = $false
-                                break
-                            }
-                            $global:navTarget = $null
-                            if ($global:actionBreadcrumbs.Count -gt 1) {
-                                $global:actionBreadcrumbs.RemoveAt($global:actionBreadcrumbs.Count - 1)
-                            }
-                            Start-ActionView "CÔNG CỤ WINGET" $cCyan "WINGET POWER TOOLS"
-                            Set-Activity "OK" (T "Tìm thấy $($script:wingetAppList.Count) ứng dụng" "Found $($script:wingetAppList.Count) upgrade(s)") $cGreen
-                            Draw-StatusPane
-                            Render-Dashboard
-                            Write-RightLog "$" (T "Quay lại Bảng điều khiển Winget" "Returned to Winget Dashboard") $cDim
+                            if (-not (Invoke-OpenInstallPackagesSubView)) { break }
                         } elseif ($vk -eq 0x1B) { # ESC
                             Write-RightLog "$" (T "Đã thoát Công cụ Winget" "Exited Winget Dashboard") $cDim
                             $running = $false
@@ -8467,19 +8937,7 @@ function Invoke-WingetDashboard() {
                     } else {
                         $isCtrlV = ($vk -eq 0x56 -and $ctrlDown) -or ([int]$uChar -eq 0x16)
                         if ($isCtrlV) {
-                            $clip = ""
-                            try {
-                                Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-                                $clip = [System.Windows.Forms.Clipboard]::GetText()
-                            } catch {}
-                            if ($clip) {
-                                $clean = $clip -replace "[\r\n]", ""
-                                $inputBuffer = $inputBuffer.Substring(0, $cursorPos) + $clean + $inputBuffer.Substring($cursorPos)
-                                $cursorPos += $clean.Length
-                                $cursorVisible = $true
-                                $lastBlinkTick = [Environment]::TickCount
-                                Render-Dashboard
-                            }
+                            Invoke-PasteToInlineInput
                             continue
                         }
 
@@ -8487,8 +8945,9 @@ function Invoke-WingetDashboard() {
                             if ($inputBuffer.Trim()) {
                                 $idList = $inputBuffer.Trim() -split '\s+'
                                 $idCancelled = $false
-                                foreach ($targetId in $idList) {
-                                    if (-not $targetId) { continue }
+                                foreach ($rawTargetId in $idList) {
+                                    $targetId = ($rawTargetId -replace '["\r\n`]', '').Trim()
+                                    if (-not $targetId -or $targetId.StartsWith("-")) { continue }
                                     Write-LeftConsoleProgress (T "Đang cập nhật $targetId..." "Updating $targetId...") $cYellow
                                     # --- [5.9.2] Winget: Update by ID ---
                                     Write-DebugLog "&&" "[5.9.2] Invoking Winget Upgrade by ID: $targetId"
@@ -8590,21 +9049,27 @@ function Invoke-WingetDashboard() {
         }
     }
     } finally {
+        $global:onLanguageChanged = $null
         $global:actionBreadcrumbs.Clear()
         $leftConsoleLines.Clear()
         $global:currentActionName = $null
         $global:currentActionTitleVi = $null
         $global:currentActionTitleEn = $null
         $global:currentActionBorderColor = $null
-        if ($global:navTarget) {
-            $global:activeMenu = $global:navTarget
-            $global:navTarget = $null
+        if (-not $script:pendingBreadcrumbNav) {
+            if ($global:navTarget) {
+                $global:activeMenu = $global:navTarget
+                $global:navTarget = $null
+            }
+            $script:currentHoverTarget = "NONE"
+            $script:currentClickTarget = "NONE"
+            Update-IdleActivity
+            Draw-LeftMenu $false
+            Draw-StatusPane
+        } else {
+            $script:currentHoverTarget = "NONE"
+            $script:currentClickTarget = "NONE"
         }
-        $script:currentHoverTarget = "NONE"
-        $script:currentClickTarget = "NONE"
-        Update-IdleActivity
-        Draw-LeftMenu $false
-        Draw-StatusPane
     }
 }
 
@@ -8613,7 +9078,7 @@ function Invoke-WingetInstallPackages() {
     Write-DebugLog "&&" "[5.9.3] Invoking Winget Install Packages..."
     $isVi = ($global:selectedLang -eq "Vietnamese")
     Write-RightLog "IN" (T "Mở danh mục Cài đặt Phần mềm Cần thiết" "Opened Essential Packages Installer") $cWhite
-    Write-RightLog "INFO" (T "[i] Click chuột vào phần mềm để cài đặt tự động qua Winget" "[i] Click any package to install automatically via Winget") $cLightCyan
+    Write-RightLog "INFO" (T "[i] Nhấp chuột vào phần mềm để cài đặt tự động qua Winget" "[i] Click any package to install automatically via Winget") $cLightCyan
 
     $pages = @{
         "REC" = @{
@@ -8738,12 +9203,21 @@ function Invoke-WingetInstallPackages() {
         }
     }
 
-        $curPage = "REC"
+    $curPage = "REC"
     $script:lastRenderedPage = $null
     $hoverControl = "NONE" 
     $hoverItemIdx = -1
     $flashItemIdx = -1
     $flashTick = 0
+
+    function Local:Step-InstallPage([int]$delta) {
+        $order = @("REC", "P1", "P2", "P3", "P4")
+        $idx = [array]::IndexOf($order, $curPage)
+        if ($idx -lt 0) { $idx = 0 }
+        $newIdx = ($idx + $delta + $order.Count) % $order.Count
+        Set-Variable -Name curPage -Value $order[$newIdx] -Scope 1
+        Render-InstallPage
+    }
 
     function Local:Render-InstallPage($animate = $false) {
         $isVi = ($global:selectedLang -eq "Vietnamese")
@@ -8898,23 +9372,18 @@ function Invoke-WingetInstallPackages() {
     }
 
     $global:actionBreadcrumbs.Add(@{ Key = "INSTALL_PKG"; Vi = "Cài đặt phần mềm cần thiết"; En = "Install Essential Packages" })
-    Start-ActionView "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" $cCyan "INSTALL ESSENTIAL PACKAGES"
+    Start-ActionView "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" $cCyan "INSTALL ESSENTIAL PACKAGES" -IdleMode
     Set-Activity "IDLE" (T "Sẵn sàng: Cài đặt phần mềm" "Ready: Install Essential Packages") $cLightCyan
+    $global:onLanguageChanged = {
+        Render-InstallPage
+        Draw-FooterBar
+    }
     Draw-StatusPane
     Render-InstallPage $true
 
     # Event Loop
-    $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
-    if ($hInput) {
-        try {
-            $inMode = 0
-            [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
-            $inMode = $inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)
-            $inMode = $inMode -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
-            [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
-            [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
-        } catch {}
-    }
+    $hInput = if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) { [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE) } else { $null }
+    if ($hInput) { try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {} }
     $records = if ($hInput) { New-Object ConsoleMouse+INPUT_RECORD[] 64 } else { $null }
 
     $running = $true
@@ -8925,7 +9394,7 @@ function Invoke-WingetInstallPackages() {
         $now = [Environment]::TickCount
 
         # Flash reset
-        if ($flashItemIdx -ge 0 -and ($now - $flashTick) -gt 350) {
+        if ($flashItemIdx -ge 0 -and [math]::Abs($now - $flashTick) -gt 350) {
             $flashItemIdx = -1
             Render-InstallPage
         }
@@ -8977,31 +9446,16 @@ function Invoke-WingetInstallPackages() {
                         $curPage = "P4"
                         Render-InstallPage
                     } elseif ($ch -eq 'n' -or $ch -eq 'N' -or $vk -eq 39) { # Next / Right Arrow
-                        $curPage = switch ($curPage) {
-                            "REC" { "P1" }
-                            "P1"  { "P2" }
-                            "P2"  { "P3" }
-                            "P3"  { "P4" }
-                            "P4"  { "REC" }
-                            default { "REC" }
-                        }
-                        Render-InstallPage
+                        Step-InstallPage 1
                     } elseif ($ch -eq 'p' -or $ch -eq 'P' -or $vk -eq 37) { # Prev / Left Arrow
-                        $curPage = switch ($curPage) {
-                            "REC" { "P4" }
-                            "P1"  { "REC" }
-                            "P2"  { "P1" }
-                            "P3"  { "P2" }
-                            "P4"  { "P3" }
-                            default { "REC" }
-                        }
-                        Render-InstallPage
+                        Step-InstallPage -1
                     }
                 }
 
                 # Mouse Event (EventType == 2)
                 if ($rec.EventType -eq 2) {
                     $mEvent = $rec.MouseEvent
+                    if (Process-LogScrollEvents $mEvent) { continue }
                     $posX = $mEvent.dwMousePosition.X
                     $posY = $mEvent.dwMousePosition.Y
                     $btnState = $mEvent.dwButtonState
@@ -9014,27 +9468,9 @@ function Invoke-WingetInstallPackages() {
                     if (($evtFlags -band 4) -ne 0) {
                         $wheelDelta = [int16]($btnState -shr 16)
                         if ($wheelDelta -lt 0) {
-                            # Wheel Down: Next Page
-                            $curPage = switch ($curPage) {
-                                "REC" { "P1" }
-                                "P1"  { "P2" }
-                                "P2"  { "P3" }
-                                "P3"  { "P4" }
-                                "P4"  { "REC" }
-                                default { "REC" }
-                            }
-                            Render-InstallPage
+                            Step-InstallPage 1
                         } elseif ($wheelDelta -gt 0) {
-                            # Wheel Up: Prev Page
-                            $curPage = switch ($curPage) {
-                                "REC" { "P4" }
-                                "P1"  { "REC" }
-                                "P2"  { "P1" }
-                                "P3"  { "P2" }
-                                "P4"  { "P3" }
-                                default { "REC" }
-                            }
-                            Render-InstallPage
+                            Step-InstallPage -1
                         }
                         continue
                     }
@@ -9086,17 +9522,8 @@ function Invoke-WingetInstallPackages() {
                     }
 
                     # Global target hover detection (Breadcrumb, Top bar, Status pane)
-                    $gTarget = Get-HoverTarget $posX $posY
-                    if ($gTarget -ne $script:currentHoverTarget) {
-                        $oldTarget = $script:currentHoverTarget
-                        $script:currentHoverTarget = $gTarget
-                        if ($gTarget.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $gTarget.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                            Draw-StatusPane
-                        }
-                        if ($gTarget.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $gTarget.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $gTarget.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                            Draw-TopMenuBar
-                        }
-                    }
+                    Update-GlobalHover $posX $posY | Out-Null
+                    $gTarget = $script:currentHoverTarget
 
                     # Update hover
                     if ($newControl -ne $hoverControl -or $newItemIdx -ne $hoverItemIdx) {
@@ -9122,7 +9549,7 @@ function Invoke-WingetInstallPackages() {
                             Lock-Input 300
                             if ($hInput) { try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {} }
                             $res = Handle-GlobalClick $posX $posY
-                            if ($res -eq "BREADCRUMB_NAV") {
+                            if ($res -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav -or $global:navTarget -eq "WINGET") {
                                 $running = $false
                                 break
                             }
@@ -9132,25 +9559,9 @@ function Invoke-WingetInstallPackages() {
                                 Render-InstallPage
                             }
                         } elseif ($newControl -eq "PREV_BTN") {
-                            $curPage = switch ($curPage) {
-                                "REC" { "P4" }
-                                "P1"  { "REC" }
-                                "P2"  { "P1" }
-                                "P3"  { "P2" }
-                                "P4"  { "P3" }
-                                default { "REC" }
-                            }
-                            Render-InstallPage
+                            Step-InstallPage -1
                         } elseif ($newControl -eq "NEXT_BTN") {
-                            $curPage = switch ($curPage) {
-                                "REC" { "P1" }
-                                "P1"  { "P2" }
-                                "P2"  { "P3" }
-                                "P3"  { "P4" }
-                                "P4"  { "REC" }
-                                default { "REC" }
-                            }
-                            Render-InstallPage
+                            Step-InstallPage 1
                         } elseif ($newControl -eq "TAB_REC") {
                             $curPage = "REC"
                             Render-InstallPage
@@ -9184,8 +9595,15 @@ function Invoke-WingetInstallPackages() {
                                     }
                                     Write-LeftConsole ""
                                     $confirmPkg = Wait-SingleKey (T "Cài đặt tất cả $($pkgList.Count) thành phần?" "Install all $($pkgList.Count) components?") @('Y','N')
+                                    if ($script:pendingBreadcrumbNav -or $global:navTarget -eq "WINGET") {
+                                        $running = $false
+                                        break
+                                    }
                                     if ($confirmPkg -ne 'Y') {
                                         Write-RightLog "DECLINED" (T "Đã hủy cài đặt $($targetItem.Name)" "Cancelled installation of $($targetItem.Name)") $cDim
+                                        Start-ActionView "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" $cCyan "INSTALL ESSENTIAL PACKAGES" -IdleMode
+                                        Set-Activity "!" (T "Đã hủy cài đặt: $($targetItem.Name)" "Cancelled: $($targetItem.Name)") $cYellow
+                                        Draw-StatusPane
                                         Render-InstallPage
                                         continue
                                     }
@@ -9195,35 +9613,47 @@ function Invoke-WingetInstallPackages() {
                                 Write-RightLog "IN" (T "Bắt đầu cài đặt $($targetItem.Name)..." "Starting installation: $($targetItem.Name)...") $cYellow
 
                                 $pkgCancelled = $false
-                                foreach ($p in $pkgList) {
-                                    Write-RightLog "IN" (T "Đang tải & cài đặt $p qua Winget..." "Downloading & installing $p via Winget...") $cLightCyan
-                                    $pkgRes = Run-And-LogCommand "winget" "install --id=`"$p`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
-                                    if ($pkgRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
-                                        $pkgCancelled = $true
-                                        Write-RightLog "WARN" (T "Đã hủy cài đặt: $p" "Cancelled install: $p") $cYellow
-                                        break
+                                Enter-BatchTask
+                                try {
+                                    foreach ($p in $pkgList) {
+                                        Write-RightLog "IN" (T "Đang tải & cài đặt $p qua Winget..." "Downloading & installing $p via Winget...") $cLightCyan
+                                        $pkgRes = Run-And-LogCommand "winget" "install --id=`"$p`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
+                                        if ($pkgRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
+                                            $pkgCancelled = $true
+                                            Write-RightLog "WARN" (T "Đã hủy cài đặt: $p" "Cancelled install: $p") $cYellow
+                                            break
+                                        }
+                                        Write-RightLog "OK" (T "Đã cài đặt xong $p" "Finished installing $p") $cGreen
                                     }
-                                    Write-RightLog "OK" (T "Đã cài đặt xong $p" "Finished installing $p") $cGreen
+                                } finally {
+                                    Exit-BatchTask
                                 }
 
+                                $postActTag = if ($pkgCancelled) { "!" } else { "OK" }
+                                $postActVi  = if ($pkgCancelled) { "Đã dừng: $($targetItem.Name)" } else { "Hoàn tất: $($targetItem.Name)" }
+                                $postActEn  = if ($pkgCancelled) { "Stopped: $($targetItem.Name)" } else { "Done: $($targetItem.Name)" }
+                                $postActCol = if ($pkgCancelled) { $cYellow } else { $cLightGreen }
                                 if ($pkgCancelled) {
                                     Write-RightLog "WARN" (T "Đã dừng gói cài đặt: $($targetItem.Name)" "Stopped package install: $($targetItem.Name)") $cYellow
-                                    Set-Activity "!" (T "Đã dừng: $($targetItem.Name)" "Stopped: $($targetItem.Name)") $cYellow
                                 } else {
                                     Write-RightLog "OK" (T "Hoàn tất cài đặt: $($targetItem.Name)" "Completed install: $($targetItem.Name)") $cLightGreen
-                                    Set-Activity "OK" (T "Hoàn tất: $($targetItem.Name)" "Done: $($targetItem.Name)") $cLightGreen
                                 }
-                                Draw-StatusPane
                             } else {
                                 Write-RightLog "ERR" (T "Không tìm thấy gói phần mềm: $($targetItem.Id)" "Package ID not found: $($targetItem.Id)") $cRed
+                                $postActTag = "!"
+                                $postActVi  = "Không tìm thấy gói: $($targetItem.Id)"
+                                $postActEn  = "Package not found: $($targetItem.Id)"
+                                $postActCol = $cRed
                             }
 
                             $flashItemIdx = -1
-                            Start-ActionView "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" $cCyan "INSTALL ESSENTIAL PACKAGES"
+                            Start-ActionView "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" $cCyan "INSTALL ESSENTIAL PACKAGES" -IdleMode
+                            Set-Activity $postActTag (T $postActVi $postActEn) $postActCol
+                            Draw-StatusPane
                             Render-InstallPage
                         } elseif ($posY -le 1 -or $posY -eq 4 -or $posY -eq 6) {
                             $res = Handle-GlobalClick $posX $posY
-                            if ($res -eq "BREADCRUMB_NAV") {
+                            if ($res -in @("NAV_JUMP", "BREADCRUMB_NAV") -or $script:pendingBreadcrumbNav -or $global:navTarget -eq "WINGET") {
                                 $running = $false
                                 break
                             }
@@ -9235,6 +9665,7 @@ function Invoke-WingetInstallPackages() {
         }
     }
     } finally {
+        $global:onLanguageChanged = $null
         if ($global:actionBreadcrumbs.Count -gt 1) {
             $global:actionBreadcrumbs.RemoveAt($global:actionBreadcrumbs.Count - 1)
         }
@@ -9249,30 +9680,38 @@ function Invoke-WingetInstallPackages() {
 function Invoke-AutoRun() {
     Write-DebugLog "&&" "[6.0] Invoking Auto Maintenance Routine..."
     if (-not (Require-AdminOrPrompt "TỰ ĐỘNG BẢO TRÌ HỆ THỐNG" "AUTO MAINTENANCE")) { return }
-    Start-ActionView "TỰ ĐỘNG BẢO TRÌ HỆ THỐNG" $cDarkYellow "AUTO MAINTENANCE"
+    Start-ActionView "TỰ ĐỘNG BẢO TRÌ HỆ THỐNG" $cDarkYellow "AUTO MAINTENANCE" -IdleMode
     Write-LeftConsole (T " [i] Các bước sẽ thực hiện tự động:" " [i] Tasks executed automatically:") $cCyan
     Write-LeftConsole (T "  1. Dọn dẹp nhanh (Tệp tạm, thùng rác, nhật ký)" "  1. Quick Clean (Temp files, Recycle Bin, logs)") $cWhite
     Write-LeftConsole (T "  2. Dọn dẹp sâu (Quét & sửa lỗi hệ thống DISM, SFC)" "  2. Deep Clean (DISM & SFC System Repair)") $cWhite
     Write-LeftConsole (T "  3. Xóa bộ đệm cập nhật Windows" "  3. Clear Windows Update Cache") $cWhite
     Write-LeftConsole ""
     $conf = Get-LeftInput (T "Gõ 'AUTO' để bắt đầu bảo trì toàn diện" "Type 'AUTO' to confirm")
+    if ($script:pendingBreadcrumbNav) { return }
     if ($conf -eq "AUTO") {
         Write-RightLog "SUMMARY" (T "Bắt đầu tự động bảo trì toàn diện..." "Starting Full Auto Maintenance...") $cYellow
         $script:lastTaskCancelled = $false
-        $ok1 = Invoke-QuickClean $true
-        if ($script:lastTaskCancelled -or -not $ok1) {
-            Set-Activity "!" (T "Đã dừng: Tự động bảo trì" "Stopped: Auto Maintenance") $cYellow
-            Wait-LeftReturn
-            return
+        $autoOk = $true
+        Enter-BatchTask
+        try {
+            $ok1 = Invoke-QuickClean $true
+            if ($script:lastTaskCancelled -or -not $ok1) {
+                $autoOk = $false
+            } else {
+                $ok2 = Invoke-DeepClean $true
+                if ($script:lastTaskCancelled -or -not $ok2) {
+                    $autoOk = $false
+                } else {
+                    $ok3 = Invoke-ClearWinUpdate $true
+                    if ($script:lastTaskCancelled -or -not $ok3) {
+                        $autoOk = $false
+                    }
+                }
+            }
+        } finally {
+            Exit-BatchTask
         }
-        $ok2 = Invoke-DeepClean $true
-        if ($script:lastTaskCancelled -or -not $ok2) {
-            Set-Activity "!" (T "Đã dừng: Tự động bảo trì" "Stopped: Auto Maintenance") $cYellow
-            Wait-LeftReturn
-            return
-        }
-        $ok3 = Invoke-ClearWinUpdate $true
-        if ($script:lastTaskCancelled -or -not $ok3) {
+        if (-not $autoOk) {
             Set-Activity "!" (T "Đã dừng: Tự động bảo trì" "Stopped: Auto Maintenance") $cYellow
             Wait-LeftReturn
             return
@@ -9281,6 +9720,7 @@ function Invoke-AutoRun() {
         Set-Activity "OK" (T "Hoàn thành: Tự động bảo trì" "Done: Auto Maintenance") $cGreen
         Write-LeftConsole ""
         $reb = Wait-SingleKey (T "Khởi động lại máy tính ngay?" "Reboot computer now?") @('Y', 'N')
+        if ($script:pendingBreadcrumbNav) { return }
         if ($reb -eq "Y") {
             Run-And-LogCommand "shutdown" "/r /t 10" | Out-Null
         }
@@ -9311,7 +9751,6 @@ function Invoke-Options() {
 # ===============================================================================
 #  ZONE 8: APPLICATION LIFECYCLE & MAIN TUI EVENT LOOP
 # ===============================================================================
-# --- Startup Animation Engine ---
 # --- [8.1] Startup Animation ---
 function Get-NextStartupFrame($frameIdx) {
     $f1 = @"
@@ -9418,8 +9857,9 @@ function Draw-StartupAnimation($initTask = $null) {
     }
 
     $taskResult = $null
-    if ($psObj -and $asyncResult) {
-        try { $taskResult = $psObj.EndInvoke($asyncResult) } catch {}
+    if ($psObj) {
+        try { if ($asyncResult) { $taskResult = $psObj.EndInvoke($asyncResult) } } catch {}
+        try { $psObj.Stop() } catch {}
         try { $psObj.Dispose() } catch {}
     }
     try { [Console]::Clear() } catch { [Console]::Write("$ESC[3J$ESC[2J$ESC[H") }
@@ -9436,10 +9876,8 @@ $initTask = [scriptblock]::Create({
 })
 $detectedDrives = Draw-StartupAnimation $initTask
 Initialize-DrivesFromList $detectedDrives
-Update-WcaoLinkRegistry -wcaoPath $global:WCAO_BAT_PATH
 Draw-FullLayout
 Write-RightLog "&" (T "Khởi động ứng dụng hoàn tất" "Application startup completed") $cDim
-Write-RightLog "&" (T "Đã cập nhật liên kết cấu hình WCaO" "Updated WCaO Registry Link") $cDim
 if ($global:selectedLang -eq "Vietnamese") {
     Write-RightLog "OUT" "Chào mừng đến với WCaO v$VERSION" $cLightCyan
     Write-RightLog "OUT" "Vui lòng chọn các mục ở bên trái để sử dụng chức năng" $cWhite
@@ -9488,7 +9926,7 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
 
             # Key Event (Locked during menu transition)
             if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown -ne 0) {
-                if ([Environment]::TickCount -lt $script:inputLockedUntil) {
+                if (Test-IsInputLocked) {
                     continue
                 }
                 $vk = $rec.KeyEvent.wVirtualKeyCode
@@ -9512,6 +9950,7 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                         $digit = [int][string]$ch
                         if ($digit -ge 1 -and $digit -le $cat.Items.Count) {
                             Invoke-MenuItem $cat.Items[$digit - 1]
+                            if ($script:pendingBreadcrumbNav) { break }
                         }
                     }
                 }
@@ -9532,10 +9971,10 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
 
                     if ($clickTarget -match '^LEFT_ITEM_(\d+)$') {
                         if (Test-IsAnyTaskRunning) {
-                            Write-RightLog "#" (T "Click menu bị chặn: Tác vụ đang chạy" "Menu click blocked: Task is running") $cYellow
+                            Write-RightLog "#" (T "Nhấp menu bị chặn: Tác vụ đang chạy" "Menu click blocked: Task is running") $cYellow
                             continue
                         }
-                        if ([Environment]::TickCount -lt $script:inputLockedUntil) {
+                        if (Test-IsInputLocked) {
                             continue
                         }
                         $itemIdx = [int]$matches[1]
@@ -9547,6 +9986,7 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                         if (-not $cat) { $cat = $script:menuCatalog["MAIN"] }
                         if ($cat -and $itemIdx -ge 0 -and $itemIdx -lt $cat.Items.Count) {
                             Invoke-MenuItem $cat.Items[$itemIdx]
+                            if ($script:pendingBreadcrumbNav) { break }
                         }
                         continue
                     } elseif ($clickTarget -eq "BACK_BTN") {
@@ -9554,7 +9994,7 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                             Write-RightLog "#" (T "Quay lại bị chặn: Tác vụ đang chạy" "Back blocked: Task is running") $cYellow
                             continue
                         }
-                        if ([Environment]::TickCount -lt $script:inputLockedUntil) {
+                        if (Test-IsInputLocked) {
                             continue
                         }
                         $script:currentClickTarget = $clickTarget
@@ -9567,14 +10007,18 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                         $script:currentClickTarget = $clickTarget
                         Draw-TopMenuBar
                         Start-Sleep -Milliseconds 60
-                    } elseif ($clickTarget.StartsWith("STATUS_") -or $clickTarget -eq "ACTIVITY_STOP" -or $clickTarget.StartsWith("BREADCRUMB_")) {
+                    } elseif ($clickTarget.StartsWith("STATUS_") -or $clickTarget -eq "ACTIVITY_STOP") {
                         $script:currentClickTarget = $clickTarget
                         Draw-StatusPane
                         Start-Sleep -Milliseconds 60
                     }
                     $script:currentClickTarget = "NONE"
 
-                    if ((Handle-GlobalClick $posX $posY) -ne "NONE") {
+                    $gRes = Handle-GlobalClick $posX $posY
+                    if ($gRes -eq "NAV_JUMP" -or $script:pendingBreadcrumbNav) {
+                        break
+                    }
+                    if ($gRes -ne "NONE") {
                         continue
                     }
                 } elseif (-not $isLeftDown) {
@@ -9586,33 +10030,28 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                 }
 
                 # Mouse Hover Detection for ALL Clickable Elements
-                $target = Get-HoverTarget $posX $posY
-
-                if ($target -ne $script:currentHoverTarget) {
-                    $oldTarget = $script:currentHoverTarget
-                    $script:currentHoverTarget = $target
-
-                    if ($target.StartsWith("TOP_") -or $oldTarget.StartsWith("TOP_") -or $target.StartsWith("LANG_") -or $oldTarget.StartsWith("LANG_") -or $target.StartsWith("LOG_") -or $oldTarget.StartsWith("LOG_")) {
-                        Draw-TopMenuBar
-                    }
-                    if ($target.StartsWith("STATUS_") -or $oldTarget.StartsWith("STATUS_") -or $target -eq "ACTIVITY_STOP" -or $oldTarget -eq "ACTIVITY_STOP" -or $target.StartsWith("BREADCRUMB_") -or $oldTarget.StartsWith("BREADCRUMB_")) {
-                        Draw-StatusPane
-                    }
-                    if ($target.StartsWith("LEFT_ITEM_") -or $oldTarget.StartsWith("LEFT_ITEM_")) {
-                        Draw-LeftMenuItems $false
-                    }
-                    if ($target -eq "BACK_BTN" -or $oldTarget -eq "BACK_BTN") {
-                        if ($global:activeMenu -ne "MAIN" -or $global:currentActionName) {
-                            Show-LeftBackButton $(if ($target -eq "BACK_BTN") { "HOVER" } else { "NORMAL" })
-                        } else {
-                            Hide-LeftBackButton
-                        }
-                    }
-                    if ($target -eq "LOG_SCROLL" -or $oldTarget -eq "LOG_SCROLL") {
-                        Draw-RightLogPane
-                    }
-                }
+                Update-GlobalHover $posX $posY | Out-Null
             }
+        }
+
+        if ($script:pendingBreadcrumbNav) {
+            $targetMenu = $script:pendingBreadcrumbNav
+            $script:pendingBreadcrumbNav = $null
+            $global:navTarget = $null
+            $global:actionBreadcrumbs.Clear()
+            $global:currentActionName = $null
+            $global:currentActionTitleVi = $null
+            $global:currentActionTitleEn = $null
+            $global:currentActionBorderColor = $null
+            $global:onLanguageChanged = $null
+            $leftConsoleLines.Clear()
+            $global:activeMenu = $targetMenu
+            $script:currentHoverTarget = "NONE"
+            $script:currentClickTarget = "NONE"
+            Update-IdleActivity
+            Draw-LeftMenu $false
+            Draw-StatusPane
+            Lock-Input 300
         }
         } catch {
         Write-RightLog "ERROR" (T "Lỗi vòng lặp giao diện: $_" "UI Loop error: $_") $cRed
@@ -9621,13 +10060,5 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
     }
 }
 } finally {
-    Terminate-AllChildProcesses
-    if ($script:appMutex) {
-        try { $script:appMutex.ReleaseMutex() } catch {}
-        try { $script:appMutex.Dispose() } catch {}
-        $script:appMutex = $null
-    }
-    try { [Console]::Clear() } catch {}
-    try { [Console]::CursorVisible = $true } catch {}
-    Write-Host "${cGreen}Thank you for using Windows Cleanup & Optimizer TUI!${cReset}"
+    Invoke-CleanExit
 }
