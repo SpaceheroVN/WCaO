@@ -1,6 +1,6 @@
 *Đọc tài liệu bằng ngôn ngữ khác: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Tải về bản mới nhất" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.2/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Tải về bản mới nhất" width="85"></a>
 
 ![Phiên bản](https://img.shields.io/badge/version-v6.3.2-blue?style=plastic) ![Nền tảng](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Giao diện](https://img.shields.io/badge/interface-TUI_%C4%90i%E1%BB%81u_khi%E1%BB%83n_chu%E1%BB%99t-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Ngôn ngữ](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![Giấy phép](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Quyền hạn](https://img.shields.io/badge/requires_Admin-T%C3%B9y_ch%E1%BB%8Dn-yellow?style=plastic&logo=powershell&logoColor=white) ![Trạng thái](https://img.shields.io/badge/status-Ho%E1%BA%A1t_%C4%91%E1%BB%99ng-success?style=plastic&logo=rocket&logoColor=white)
 
@@ -85,7 +85,7 @@ Bộ công cụ WCaO gom nhóm tất cả tiện ích hệ thống vào 7 danh m
 
 ## 🛠 Hướng Dẫn Sử Dụng
 
-1. **Tải về:** Tải tệp [`WCaO.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat) mới nhất về máy tính.
+1. **Tải về:** Tải tệp [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.2/WCaO.bat) mới nhất về máy tính.
 2. **Khởi chạy:** 
    * Nhấp đúp chuột để mở (tự động chuyển tiếp vào Windows Terminal nếu đã cài đặt).
    * Khuyến khích nhấp chuột phải và chọn **Run as administrator** để sử dụng trọn vẹn mọi tính năng dọn dẹp chuyên sâu.

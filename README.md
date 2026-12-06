@@ -1,6 +1,6 @@
 *Read this in other languages: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.2 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.2/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
 
 ![Version](https://img.shields.io/badge/version-v6.3.2-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
 
@@ -85,7 +85,7 @@ WCaO organizes all maintenance utilities into 7 primary operational groups:
 
 ## 🛠 How to Use
 
-1. **Download:** Get the latest [`WCaO.bat`](https://raw.githubusercontent.com/SpaceheroVN/WCaO/refs/heads/main/WCaO.bat) script file.
+1. **Download:** Get the latest [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.2/WCaO.bat) script file.
 2. **Launch:** 
    * Double-click to launch (automatically routes into Windows Terminal if installed).
    * For full access to all deep-system cleanup functions, right-click and choose **Run as administrator**.
