@@ -2,7 +2,7 @@
 @echo off
 chcp 65001 >nul
 cls
-title Windows Cleanup ^& Optimizer v6.3.2
+title Windows Cleanup ^& Optimizer v6.3.3
 cd /d "%~dp0"
 if "%~1"=="-debug" set WCAO_DEBUG=1
 if "%~1"=="/debug" set WCAO_DEBUG=1
@@ -319,7 +319,7 @@ $chrLD    = [string][char]0x251C
 $script:AnsiRegex = [regex]::new('\x1b\[[0-9;]*m', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 $script:LeadingAnsiRegex = [regex]::new('^(\x1b\[[0-9;]*m)+', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 # --- [2.2] Global State & Flags ---
-$VERSION = "6.3.2"
+$VERSION = "6.3.3"
 $TOOLNAME = "Windows Cleanup & Optimizer"
 
 # Single-Instance Mutex Guard (Prevent running duplicate instances & recover abandoned mutex after crash)
@@ -6138,13 +6138,14 @@ return $res
     $psV6Toggle = $null
 
     function Local:Calc-MaxHoriz() {
-        $maxLen = 0
+        $maxScroll = 0
         foreach ($it in $netItems) {
             $vStr = [string]$it.Value
-            if ($vStr.Length -gt $maxLen) { $maxLen = $vStr.Length }
+            $cols = if ($it.IsV6Row) { 23 } else { 25 }
+            $need = [math]::Max(0, $vStr.Length - $cols)
+            if ($need -gt $maxScroll) { $maxScroll = $need }
         }
-        $valCols = 25
-        return [math]::Max(0, $maxLen - $valCols)
+        return $maxScroll
     }
 
     # --- Dynamic Multi-Language String Builder (with Permission Gating) ---
@@ -6202,8 +6203,16 @@ return $res
         } else {
             for ($k = 0; $k -le 5; $k++) {
                 if ($k -eq 2) { continue }
-                if ($netItems[$k].IsLoading) {
+                if ($k -eq 0 -and $script:isV6Toggling) {
+                    $netItems[0].Value = if ($isVi) { "[$spChar] Đang chuyển đổi..." } else { "[$spChar] Switching..." }
+                    $netItems[0].RawCopyVal = ""
+                    $netItems[0].IsLoading = $true
+                } elseif ($script:adapterLoading -and $netItems[$k].IsLoading) {
                     $netItems[$k].Value = $loadingText
+                } elseif (-not $script:adapterLoading -and $netItems[$k].IsLoading) {
+                    $netItems[$k].Value = if ($isVi) { "(Không có dữ liệu)" } else { "(Unavailable)" }
+                    $netItems[$k].RawCopyVal = ""
+                    $netItems[$k].IsLoading = $false
                 }
             }
         }
@@ -6266,14 +6275,13 @@ return $res
         $isHoverRow = ($hoverIdx -eq $dataIdx -and -not ($dataIdx -eq 0 -and $hoverToggle))
         $isFlashRow = ($flashIdx -eq $dataIdx)
         $valStr = [string]$item.Value
-        $valSlice = Get-HorizSlice $valStr $horizOffset $valCols
 
         if ($item.IsV6Row) {
             $spChar = $spChars[$spinIdx % $spChars.Count]
             $togText = if ($script:adapterLoading) {
                 "[...]"
             } elseif ($script:isV6Toggling) {
-                "[ $spChar]"
+                "[ $spChar ]"
             } elseif ($script:isV6Enabled) {
                 if ($isVi) { "[BẬT]" } else { "[ON]" }
             } else {
@@ -6291,21 +6299,22 @@ return $res
                 if ($script:isV6Enabled) { "$cGreen$togText$cReset" } else { "$cRed$togText$cReset" }
             }
 
-            $pre = " IPv6 : "
-            $plainLen = $togText.Length + $pre.Length + $valSlice.Length
-            $padSpaces = " " * [math]::Max(0, $width - $plainLen)
+            $pre = "  " + $item.PrefixTag
+            $v6ValCols = [math]::Max(1, $width - $pre.Length - 1 - $togText.Length)
+            $valSlice = Get-HorizSlice $valStr $horizOffset $v6ValCols
 
             if ($isFlashRow) {
-                $full = "$pre$valSlice$padSpaces"
-                [Console]::Write("$togStyle$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$full$cReset")
+                $full = "$pre$valSlice "
+                [Console]::Write("$ESC[48;2;30;85;45m$ESC[38;2;140;255;160m$full$cReset$togStyle")
             } elseif ($isHoverRow) {
-                $full = "$pre$valSlice$padSpaces"
-                [Console]::Write("$togStyle$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$full$cReset")
+                $full = "$pre$valSlice "
+                [Console]::Write("$ESC[48;2;45;50;62m$ESC[38;2;255;255;255m$full$cReset$togStyle")
             } else {
                 $vCol = if ($item.IsLoading) { $cYellow } elseif ($script:isV6Enabled) { $cWhite } else { $cDim }
-                [Console]::Write("$togStyle$cCyan$pre$cReset$vCol$valSlice$cReset$padSpaces")
+                [Console]::Write("$cCyan$pre$cReset$vCol$valSlice$cReset $togStyle")
             }
         } else {
+            $valSlice = Get-HorizSlice $valStr $horizOffset $valCols
             $pre = "  " + $item.PrefixTag
             $plainLen = $pre.Length + $valSlice.Length
             $padSpaces = " " * [math]::Max(0, $width - $plainLen)
@@ -6901,12 +6910,13 @@ return $res
                     $newHover = -1
                     $newToggle = $false
                     $newResetHover = $false
-                    $togLen = if ($script:adapterLoading) { 5 } elseif ($script:isV6Toggling) { 4 } elseif ($script:isV6Enabled) { if ($isVi) { 5 } else { 4 } } else { 5 }
-                    $togEndX = 2 + $togLen - 1
+                    $togLen = if ($script:adapterLoading -or $script:isV6Toggling) { 5 } elseif ($script:isV6Enabled) { if ($isVi) { 5 } else { 4 } } else { 5 }
+                    $togEndX = 39
+                    $togStartX = $togEndX - $togLen + 1
 
                     if ($posX -ge 2 -and $posX -le 39 -and $posY -ge 5 -and $posY -lt (5 + $pageSizeCurrent)) {
                         $newHover = $vertOffset + ($posY - 5)
-                        if ($newHover -eq 0 -and $posX -ge 2 -and $posX -le $togEndX) {
+                        if ($newHover -eq 0 -and $posX -ge $togStartX -and $posX -le $togEndX) {
                             if (-not $script:adapterLoading -and -not $script:isV6Toggling) {
                                 $newToggle = $true
                             } else {
@@ -6933,7 +6943,7 @@ return $res
                     }
 
                     # IPv6 ON/OFF Toggle Click
-                    if ($isLeftClick -and $posY -eq 5 -and $vertOffset -eq 0 -and $posX -ge 2 -and $posX -le $togEndX) {
+                    if ($isLeftClick -and $posY -eq 5 -and $vertOffset -eq 0 -and $posX -ge $togStartX -and $posX -le $togEndX) {
                         # Strictly block click if adapter is still loading, toggling, or resetting
                         if ($script:adapterLoading -or $script:isV6Toggling -or $asyncNetReset -or $script:isTaskRunning -or $resetFlash) {
                             continue
@@ -6968,6 +6978,7 @@ return $res
                         # Lock and start asynchronous toggle with button spinner
                         $script:isV6Toggling = $true
                         $script:isTaskRunning = $true
+                        $hoverToggle = $false
                         Hide-LeftBackButton
                         Draw-StatusPane
                         Draw-FooterBar
@@ -6984,6 +6995,7 @@ return $res
                         } else {
                             Set-ActivityBilingual $spInit "Đang bật IPv6..." "Enabling IPv6..." $cYellow
                         }
+                        Update-NetworkStrings
                         Render-NetworkView
 
                         $v6ToggleScript = @'
