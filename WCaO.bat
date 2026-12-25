@@ -2,7 +2,7 @@
 @echo off
 chcp 65001 >nul
 cls
-title Windows Cleanup ^& Optimizer v6.3.3
+title Windows Cleanup ^& Optimizer v6.3.4
 cd /d "%~dp0"
 if "%~1"=="-debug" set WCAO_DEBUG=1
 if "%~1"=="/debug" set WCAO_DEBUG=1
@@ -319,7 +319,7 @@ $chrLD    = [string][char]0x251C
 $script:AnsiRegex = [regex]::new('\x1b\[[0-9;]*m', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 $script:LeadingAnsiRegex = [regex]::new('^(\x1b\[[0-9;]*m)+', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 # --- [2.2] Global State & Flags ---
-$VERSION = "6.3.3"
+$VERSION = "6.3.4"
 $TOOLNAME = "Windows Cleanup & Optimizer"
 
 # Single-Instance Mutex Guard (Prevent running duplicate instances & recover abandoned mutex after crash)
@@ -4288,7 +4288,8 @@ function Restart-EdgeIfRunning() {
                 $sh = New-Object -ComObject WScript.Shell
                 $s = $sh.CreateShortcut($edgeLnk)
                 if ($s.TargetPath -and (Test-Path -LiteralPath $s.TargetPath)) {
-                    Start-Process $s.TargetPath -ArgumentList ($s.Arguments + ' --restore-last-session')
+                    $launchArgs = (($s.Arguments + '').Trim() + ' --restore-last-session').Trim()
+                    Start-Process $s.TargetPath -ArgumentList $launchArgs
                 }
             } catch {}
             finally {
@@ -4308,26 +4309,76 @@ function Invoke-EdgeFix() {
     Write-DebugLog "&&" "[3.3] Invoking Edge Rounded Corners Fix..."
     Start-ActionView "SỬA LỖI BO VIỀN EDGE" $cCyan "EDGE ROUNDED CORNERS FIX" -IdleMode
     $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+    $activeDisableFeature = "msFeatureGroupNewLookAndFeelHoldout"
+    $legacyEnableFeature  = "msForceNoRoundedCornerAndMargin"
+    $shortcutDirs = @(
+        "$env:Public\Desktop",
+        "$env:USERPROFILE\Desktop",
+        [Environment]::GetFolderPath('Desktop'),
+        "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
+        "$env:AppData\Microsoft\Windows\Start Menu\Programs",
+        "$env:AppData\Microsoft\Internet Explorer\Quick Launch",
+        "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+    ) | Select-Object -Unique
     $feedback = $null
 
     while ($true) {
-        $isApplied = $false
+        $regApplied = $false
         try {
-            $val = (Get-ItemProperty -Path $regP -Name "Windows11VisualEffectsEnabled" -ErrorAction SilentlyContinue).Windows11VisualEffectsEnabled
-            if ($val -eq 0) { $isApplied = $true }
+            $props = Get-ItemProperty -Path $regP -ErrorAction SilentlyContinue
+            if ($props -and $props.Windows11VisualEffectsEnabled -eq 0 -and $props.StartupBoostEnabled -eq 0 -and $props.BackgroundModeEnabled -eq 0) {
+                $regApplied = $true
+            }
         } catch {}
 
+        $hasLegacyFlag = $false
+        $missingActiveFlag = $false
+        $edgeShortcutCount = 0
+        $shCheck = $null
+        try {
+            $shCheck = New-Object -ComObject WScript.Shell
+            foreach ($d in $shortcutDirs) {
+                if ($d -and (Test-Path -LiteralPath $d)) {
+                    Get-ChildItem -LiteralPath $d -Recurse -Force -Filter '*.lnk' -EA SilentlyContinue | ForEach-Object {
+                        $s = $null
+                        try {
+                            $s = $shCheck.CreateShortcut($_.FullName)
+                            if ($s.TargetPath -like '*msedge.exe*') {
+                                $edgeShortcutCount++
+                                $a = [string]$s.Arguments
+                                if ($a -match [regex]::Escape($legacyEnableFeature)) { $hasLegacyFlag = $true }
+                                if ($a -notmatch ('--disable-features=[^\s]*\b' + [regex]::Escape($activeDisableFeature) + '\b')) {
+                                    $missingActiveFlag = $true
+                                }
+                            }
+                        } catch {}
+                        finally {
+                            if ($s) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($s) | Out-Null } catch {} }
+                        }
+                    }
+                }
+            }
+        } catch {}
+        finally {
+            if ($shCheck) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shCheck) | Out-Null } catch {} }
+        }
+
+        $isApplied = $regApplied -and (-not $hasLegacyFlag) -and ($edgeShortcutCount -eq 0 -or -not $missingActiveFlag)
+        $isOutdated = $regApplied -and (-not $isApplied)
+
         $tag1 = if ($isApplied) { " (#)" } else { "" }
-        $tag2 = if (-not $isApplied) { " (#)" } else { "" }
+        $tag2 = if (-not $isApplied -and -not $isOutdated) { " (#)" } else { "" }
+        $statusVi = if ($isApplied) { 'Đã tắt bo viền Edge' } elseif ($isOutdated) { 'Flag cũ / chưa đủ (bấm [1] để cập nhật)' } else { 'Mặc định' }
+        $statusEn = if ($isApplied) { 'Rounded corners disabled' } elseif ($isOutdated) { 'Outdated / partial fix (press [1] to update)' } else { 'Default' }
         $menuItems = @(
             [PSCustomObject]@{
-                Vi    = " [i] Trạng thái: $(if ($isApplied) { 'Đã tắt bo viền Edge' } else { 'Mặc định' })"
-                En    = " [i] Status: $(if ($isApplied) { 'Rounded corners disabled' } else { 'Default' })"
+                Vi    = " [i] Trạng thái: $statusVi"
+                En    = " [i] Status: $statusEn"
                 Color = $cYellow
             },
             [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
             [PSCustomObject]@{ Vi = " [1] Tắt bo viền Edge$tag1"; En = " [1] Disable rounded corners$tag1"; Color = $(if ($isApplied) { $cGreen } else { $cWhite }) },
-            [PSCustomObject]@{ Vi = " [2] Khôi phục mặc định Edge$tag2"; En = " [2] Restore default Edge$tag2"; Color = $(if (-not $isApplied) { $cGreen } else { $cWhite }) }
+            [PSCustomObject]@{ Vi = " [2] Khôi phục mặc định Edge$tag2"; En = " [2] Restore default Edge$tag2"; Color = $(if (-not $isApplied -and -not $isOutdated) { $cGreen } else { $cWhite }) }
         )
         Sync-LeftActionMenu $menuItems $feedback
         $feedback = $null
@@ -4339,26 +4390,41 @@ function Invoke-EdgeFix() {
 
         if ($eOpt -in @('1', '2')) {
             $applyFix = ($eOpt -eq '1')
-            if (($applyFix -and $isApplied) -or (-not $applyFix -and -not $isApplied)) {
+            if (($applyFix -and $isApplied) -or (-not $applyFix -and -not $isApplied -and -not $isOutdated -and -not $hasLegacyFlag)) {
                 $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
             $msgProg = if ($applyFix) { T "Đang áp dụng sửa lỗi Edge..." "Applying Edge fix..." } else { T "Đang gỡ bỏ sửa lỗi Edge..." "Restoring default Edge..." }
             $edgeFixScript = {
-                param([bool]$applyFix)
+                param([bool]$applyFix, [string[]]$dirs, [string]$activeDisableFeature, [string]$legacyEnableFeature)
                 $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+
+                function Update-FeatureSwitch([string]$argStr, [string]$switchName, [string]$featureName, [bool]$shouldAdd) {
+                    $pattern = '(?i)(^|\s)' + [regex]::Escape($switchName) + '=("[^"]*"|[^\s]+)'
+                    $script:edgeSwitchUpdated = $false
+                    $result = [regex]::Replace($argStr, $pattern, {
+                        param($m)
+                        $lead = $m.Groups[1].Value
+                        $rawVal = $m.Groups[2].Value.Trim('"')
+                        $items = @($rawVal -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ine $featureName })
+                        if ($shouldAdd -and -not $script:edgeSwitchUpdated) {
+                            $items += $featureName
+                            $script:edgeSwitchUpdated = $true
+                        }
+                        if ($items.Count -eq 0) { return '' }
+                        return $lead + $switchName + '=' + ($items -join ',')
+                    })
+                    if ($shouldAdd -and -not $script:edgeSwitchUpdated) {
+                        $result = ($result.Trim() + ' ' + $switchName + '=' + $featureName).Trim()
+                    }
+                    $script:edgeSwitchUpdated = $false
+                    return ($result -replace '\s{2,}', ' ').Trim()
+                }
+
                 $sh = $null
+                $patchedCount = 0
                 try {
                     $sh = New-Object -ComObject WScript.Shell
-                    $dirs = @(
-                        "$env:Public\Desktop",
-                        "$env:USERPROFILE\Desktop",
-                        [Environment]::GetFolderPath('Desktop'),
-                        "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
-                        "$env:AppData\Microsoft\Windows\Start Menu\Programs",
-                        "$env:AppData\Microsoft\Internet Explorer\Quick Launch",
-                        "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
-                    )
                     foreach ($d in ($dirs | Select-Object -Unique)) {
                         if ($d -and (Test-Path -LiteralPath $d)) {
                             Get-ChildItem -LiteralPath $d -Recurse -Force -Filter '*.lnk' -EA SilentlyContinue | ForEach-Object {
@@ -4366,16 +4432,13 @@ function Invoke-EdgeFix() {
                                 try {
                                     $s = $sh.CreateShortcut($_.FullName)
                                     if ($s.TargetPath -like '*msedge.exe*') {
-                                        $a = $s.Arguments -replace '--disable-features=msFeatureGroupNewLookAndFeelHoldout', ''
-                                        if ($applyFix) {
-                                            if ($a -notmatch 'msForceNoRoundedCornerAndMargin') {
-                                                $s.Arguments = ($a.Trim() + ' --enable-features=msForceNoRoundedCornerAndMargin').Trim()
-                                                $s.Save()
-                                            }
-                                        } else {
-                                            $a = $a -replace '--enable-features=msForceNoRoundedCornerAndMargin', ''
-                                            $s.Arguments = $a.Trim()
+                                        $origArgs = [string]$s.Arguments
+                                        $a = Update-FeatureSwitch $origArgs '--enable-features' $legacyEnableFeature $false
+                                        $a = Update-FeatureSwitch $a '--disable-features' $activeDisableFeature $applyFix
+                                        if ($a -ne $origArgs.Trim()) {
+                                            $s.Arguments = $a
                                             $s.Save()
+                                            $patchedCount++
                                         }
                                     }
                                 } catch {}
@@ -4395,7 +4458,7 @@ function Invoke-EdgeFix() {
                         Remove-ItemProperty -Path $regP -Name 'StartupBoostEnabled' -EA SilentlyContinue
                         Remove-ItemProperty -Path $regP -Name 'BackgroundModeEnabled' -EA SilentlyContinue
                     }
-                    return $true
+                    return $patchedCount
                 } finally {
                     if ($sh) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($sh) | Out-Null } catch {} }
                 }
@@ -4404,7 +4467,7 @@ function Invoke-EdgeFix() {
             $edgeCancelled = $false
             Enter-BatchTask
             try {
-                Invoke-ActionWithSpinner $edgeFixScript $msgProg $cYellow 8 @($applyFix) | Out-Null
+                Invoke-ActionWithSpinner $edgeFixScript $msgProg $cYellow 8 @($applyFix, $shortcutDirs, $activeDisableFeature, $legacyEnableFeature) | Out-Null
                 if ($script:lastTaskCancelled) {
                     $edgeCancelled = $true
                 } else {

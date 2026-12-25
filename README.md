@@ -1,14 +1,14 @@
 *Read this in other languages: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.3 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.3/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.4 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.4/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
 
-![Version](https://img.shields.io/badge/version-v6.3.3-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
+![Version](https://img.shields.io/badge/version-v6.3.4-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
 
-Open-source, zero-dependency Windows maintenance and optimization toolkit featuring a next-generation **Terminal User Interface (TUI)**. Version **v6.3.3** represents a massive leap forward from legacy command-line scripts, delivering full native mouse interaction, a modern dual-pane console layout, and real-time live activity logging.
+Open-source, zero-dependency Windows maintenance and optimization toolkit featuring a next-generation **Terminal User Interface (TUI)**. Version **v6.3.4** represents a massive leap forward from legacy command-line scripts, delivering full native mouse interaction, a modern dual-pane console layout, and real-time live activity logging.
 
 ---
 
-## 🌟 Highlights of the v6.3.3 Breakthrough
+## 🌟 Highlights of the v6.3.4 Breakthrough
 
 * **Full Native Mouse Navigation:** Point, click, hover buttons, scroll lists, and drag the log scrollbar natively inside your Windows Console or Windows Terminal without relying on keyboard-only inputs.
 * **Dual-Pane Modern Console:**
@@ -52,7 +52,7 @@ WCaO organizes all maintenance utilities into 7 primary operational groups:
 | **Optimize Power Plan** | Activate Ultimate Performance, High Performance, or Balanced plans. | Yes |
 | **Optimize Visual Effects** | Toggle performance-tuned Windows visual settings for smoother UI. | No |
 | **Win 11 Classic Context Menu**| Switch between modern Windows 11 and classic Windows 10 context menus. | No |
-| **Edge Rounded Corners Patch** | Remove forced web frame rounded borders on Microsoft Edge. | No |
+| **Edge Rounded Corners Patch** | Remove forced web frame rounded borders on Microsoft Edge (updated for Edge v159+ with shortcut flag merging & upgrade detection). | No |
 
 ### 4. Advanced Tools
 | Function | Description | Expert Mode Required |
@@ -85,7 +85,7 @@ WCaO organizes all maintenance utilities into 7 primary operational groups:
 
 ## 🛠 How to Use
 
-1. **Download:** Get the latest [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.3/WCaO.bat) script file.
+1. **Download:** Get the latest [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.4/WCaO.bat) script file.
 2. **Launch:** 
    * Double-click to launch (automatically routes into Windows Terminal if installed).
    * For full access to all deep-system cleanup functions, right-click and choose **Run as administrator**.
