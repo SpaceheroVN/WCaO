@@ -1,101 +1,58 @@
 *Read this in other languages: [English](README.md) | [Tiếng Việt](README-vi.md)*
 
-# 🚀 Windows Cleanup & Optimizer v6.3.4 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.4/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
+# 🚀 Windows Cleanup & Optimizer v6.3.5 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.5/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
 
-![Version](https://img.shields.io/badge/version-v6.3.4-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
+![Version](https://img.shields.io/badge/version-v6.3.5-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Interface](https://img.shields.io/badge/interface-Interactive_TUI-06b6d4?style=plastic&logo=windows-terminal&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-Open%20Source-brightgreen?style=plastic&logo=opensource&logoColor=white) ![Admin](https://img.shields.io/badge/requires_Admin-Optional-yellow?style=plastic&logo=powershell&logoColor=white) ![Status](https://img.shields.io/badge/status-Active-success?style=plastic&logo=rocket&logoColor=white)
 
-Open-source, zero-dependency Windows maintenance and optimization toolkit featuring a next-generation **Terminal User Interface (TUI)**. Version **v6.3.4** represents a massive leap forward from legacy command-line scripts, delivering full native mouse interaction, a modern dual-pane console layout, and real-time live activity logging.
-
----
-
-## 🌟 Highlights of the v6.3.4 Breakthrough
-
-* **Full Native Mouse Navigation:** Point, click, hover buttons, scroll lists, and drag the log scrollbar natively inside your Windows Console or Windows Terminal without relying on keyboard-only inputs.
-* **Dual-Pane Modern Console:**
-  * **Left Pane:** Categorized interactive navigation menus, toggle badges `[ YES ]` / `[ NO ]` / `[ ENABLED ]` / `[ DISABLED ]`, and step progress indicators.
-  * **Right Pane:** Real-time colored action log stream with smooth auto-scroll, history buffering, and scrollbar drag support.
-* **Zero-Flicker Launch Relay:** Seamless 1-step bootstrap directly into Windows Terminal (`wt.exe`) or native console with ANSI Virtual Terminal (`ENABLE_VIRTUAL_TERMINAL_PROCESSING`) and UTF-8 encoding.
-* **Dynamic Bilingual Engine:** Real-time on-the-fly language toggle between **English** and **Vietnamese** with zero lag or restarting required.
-* **Non-Destructive Safety Architecture:** Critical and irreversible tweaks are strictly guarded by **Expert Mode** (`RequireExpert = $true`) and Administrator validation checks.
+Single-file, open-source Windows maintenance and optimization toolkit with an **interactive interface** - no installation required.
 
 ---
 
-## ⚠️ DISCLAIMER
-**BY USING THIS TOOLKIT, YOU AGREE TO THE [TERMS OF USE](#terms-of-use).**
-The author is **NOT responsible** for any data loss, system instability, or unintended configuration changes. **Use at your own risk.**
+## 🌟 Key Highlights
+
+* **Full Mouse & Keyboard Control:** Click menus, toggle buttons, scroll lists, and drag the log scrollbar in Windows Terminal or Command Prompt.
+* **Dual-Pane Live Console:** Interactive controls and status indicators on the left; real-time color-coded logs on the right.
+* **Instant Bilingual UI:** Switch between **English** and **Vietnamese** anytime without restarting.
+* **Smooth Launch:** Opens straight into Windows Terminal with UTF-8 support and blocks duplicate windows automatically.
+* **Built-In Safety:** Sensitive tweaks are protected behind **Expert Mode** and Administrator checks.
 
 ---
 
-## ⚙️ Features & Module Architecture
+## ⚙️ Features
 
-WCaO organizes all maintenance utilities into 7 primary operational groups:
-
-### 1. Quick Cleanup
-*Safe for regular maintenance. Runs without requiring Administrator rights.*
-* Clear user temporary directory (`%TEMP%`) and recent file shortcuts.
-* Clear Windows system temp (`%SystemRoot%\Temp`) and Prefetch cache *(elevated when Admin)*.
-* Flush system DNS resolver cache (`ipconfig /flushdns`).
-* Empty the Windows Recycle Bin cleanly.
-
-### 2. Deep Cleanup
-*Requires Administrator privileges.*
-* **DISM Image Repair:** Execute `DISM /Online /Cleanup-Image /RestoreHealth` to repair corrupted Windows Component Store packages.
-* **System File Checker (SFC):** Run `sfc /scannow` to verify integrity and automatically replace damaged protected system files.
-* **System Disk Cleanup:** Automated system file cleanup and shadow update cache purging.
-
-### 3. System Optimization
-| Function | Description | Admin Required |
+### Cleanup & Optimization
+| Group | Included Tools | Admin / Expert |
 | :--- | :--- | :--- |
-| **Check Disk Integrity** | Scan drive partition health using `chkdsk /scan`. | Yes |
-| **Defrag / TRIM Drive** | Defragment HDDs or perform TRIM pass on NVMe / SATA SSDs. | Yes |
-| **Rebuild System Caches** | Refresh IconCache, ThumbnailCache, and restart Windows Search. | No |
-| **Optimize Power Plan** | Activate Ultimate Performance, High Performance, or Balanced plans. | Yes |
-| **Optimize Visual Effects** | Toggle performance-tuned Windows visual settings for smoother UI. | No |
-| **Win 11 Classic Context Menu**| Switch between modern Windows 11 and classic Windows 10 context menus. | No |
-| **Edge Rounded Corners Patch** | Remove forced web frame rounded borders on Microsoft Edge (updated for Edge v159+ with shortcut flag merging & upgrade detection). | No |
+| **Quick Cleanup** | Clear user/system temp files, Recent shortcuts, Prefetch, DNS cache, and Recycle Bin. | Optional (deeper with Admin) |
+| **Deep Cleanup** | Run `DISM /RestoreHealth`, `sfc /scannow`, and automated system disk cleanup. | **Admin** |
+| **System Optimization** | Check disk (`chkdsk /scan`), Defrag / SSD TRIM, Rebuild Icon/Thumbnail/Search caches, Power Plans, Visual Effects, **Win 11 Classic Context Menu** (including 26H2), and **Edge Rounded Corners Fix** (Edge v159+). | Varies by tool |
+| **Auto Maintenance** | 1-click pipeline: Quick Cleanup → Deep Cleanup → Clear Windows Update Cache. | **Admin** |
 
-### 4. Advanced Tools
-| Function | Description | Expert Mode Required |
+### Advanced & Utilities
+| Tool | What It Does | Notes |
 | :--- | :--- | :--- |
-| **Clear Update Cache** | Purge SoftwareDistribution download cache to fix stuck Windows Updates. | No |
-| **Create Restore Point** | Instantly create a system Restore Point before running complex tweaks. | No |
-| **Pagefile & Hibernation** | Configure virtual memory allocation or disable large hibernation files. | **Yes** |
-| **Remove Windows.old** | Delete residual Windows installation folders after major version updates. | **Yes** |
-| **Quick Rename Pro** | Built-in batch renaming tool for files and folders (rules, prefixes, numbering). | No |
-| **Winget Power Tools** | Batch scan, silent multi-update, and essential software pack installer. | No |
+| **Clear Update Cache** | Reset stuck Windows Update downloads. | Admin |
+| **Create Restore Point** | Back up system state before making changes. | Admin |
+| **Pagefile & Hibernation** | Adjust virtual memory or turn off hibernation to save disk space. | **Expert** |
+| **Remove Windows.old** | Delete leftover files from previous Windows upgrades. | **Expert** |
+| **Quick Rename** | Batch rename files and folders with rules, numbering, and undo. | - |
+| **Winget Power Tools** | Scan updates, track per-app update status live, retry user-scoped apps smoothly, and install essential software packs. | - |
+| **System & License Info** | View OS/CPU/RAM/GPU/BIOS specs, Windows & Office activation status, and generate Battery Reports. | - |
+| **Network & Wi-Fi Center** | Monitor IP/WAN/DNS/Wi-Fi, toggle IPv6, view current Wi-Fi password, and run 1-click network resets. | Reset needs Admin |
+| **Quick Utilities** | Kill frozen apps, restart Windows Explorer, turn off screen / create shortcut. | - |
 
-### 5. System Utilities
-* **System & License Info:** Inspect hardware specifications (OS, CPU, RAM, GPU, Storage) and query BIOS/UEFI OEM product keys.
-* **Kill Frozen Tasks:** Instant force-termination of unresponsive "Not Responding" application processes.
-* **Restart Windows Explorer:** Cleanly restart `explorer.exe` to resolve taskbar or shell freezes.
-* **Network & Wi-Fi Center:** Reset TCP/IP stack, Winsock catalog, release/renew IP, and diagnose connection health.
-* **Turn Off Screen:** Immediately trigger display sleep mode or generate a one-click Desktop shortcut.
-
-### 6. Auto Maintenance
-*Automated 1-click execution pipeline.*
-* Sequentially executes: **Quick Cleanup** ➔ **Deep Cleanup** ➔ **Clear Windows Update Cache**.
-* Real-time step progress spinner with error logging and 7-day auto-rotation.
-
-### 7. Toolkit Options
-* **Expert Mode Toggle:** Safeguard switch to show or hide sensitive/deep system modifications.
-* **Language Switcher:** Instant switch between English and Vietnamese.
-* **Export Action Report:** Save timestamped action logs (`WCaO_Log_*.txt`); session logs (`Actions.wcao`) and rename undo history (`Rename.undo`) are stored directly in `%LOCALAPPDATA%\WCaO\`.
+### Toolkit Options
+* Toggle **Expert Mode**, switch **EN / VI**, export logs (`WCaO_Log_*.txt`). Session logs and rename undo history are saved in `%LOCALAPPDATA%\WCaO\` with 7-day auto-cleanup.
 
 ---
 
 ## 🛠 How to Use
 
-1. **Download:** Get the latest [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.4/WCaO.bat) script file.
-2. **Launch:** 
-   * Double-click to launch (automatically routes into Windows Terminal if installed).
-   * For full access to all deep-system cleanup functions, right-click and choose **Run as administrator**.
-3. **Interact:**
-   * Use your mouse directly: click buttons, click menu items, and scroll with the mouse wheel.
-   * Or use standard keyboard navigation (`Up`/`Down`/`Enter`/`Esc` or shortcut keys).
+1. Download [`WCaO.bat`](https://github.com/SpaceheroVN/WCaO/releases/download/6.3.5/WCaO.bat).
+2. Double-click to open (or right-click → **Run as administrator** for all features).
+3. Navigate with your mouse or keyboard (`Up`/`Down`/`Enter`/`Esc` or number keys).
 
 ---
 
-## 📜 Terms of Use
-1. **Educational & System Utility Purpose:** Intended for legitimate Windows system maintenance and educational study.
-2. **No Liability:** The author assumes no liability for hardware or operating system defects caused by misuse.
-3. **Precautionary Measure:** Always create a **Restore Point** before executing advanced tweaks.
+## ⚠️ Disclaimer & Terms of Use
+Intended for personal Windows maintenance and learning. The author is **not responsible** for data loss, software issues, or system instability caused by misuse. **Always create a Restore Point** before applying advanced tweaks. Use at your own risk.

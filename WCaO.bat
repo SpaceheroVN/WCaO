@@ -2,7 +2,7 @@
 @echo off
 chcp 65001 >nul
 cls
-title Windows Cleanup ^& Optimizer v6.3.4
+title Windows Cleanup ^& Optimizer v6.3.5
 cd /d "%~dp0"
 if "%~1"=="-debug" set WCAO_DEBUG=1
 if "%~1"=="/debug" set WCAO_DEBUG=1
@@ -13,12 +13,12 @@ if "%~1"=="norelaunch" set WCAO_NO_RELAUNCH=1
 
 set "WCAO_BAT_PATH=%~f0"
 
-:: Direct 1-step launch into Windows Terminal (Hidden relay - 0 flashing windows)
+:: Direct 1-step launch into Windows Terminal (Hidden relay - 0 flashing windows & instant duplicate check)
 if not defined WT_SESSION if not defined WCAO_NO_RELAUNCH if not defined WCAO_DEBUG if /i not "%TERM_PROGRAM%"=="vscode" (
     where wt.exe >nul 2>&1
     if not errorlevel 1 (
         set "WCAO_NO_RELAUNCH=1"
-        powershell -WindowStyle Hidden -NoProfile -Command "Start-Process wt.exe -ArgumentList ('cmd.exe /d /s /c \"\"' + ($env:WCAO_BAT_PATH -replace ';', '\;') + '\"\"')"
+        powershell -WindowStyle Hidden -NoProfile -Command "$mName='Global\WCaO_v6.3.5'; $dup=$false; $mx=$null; try { if ([System.Threading.Mutex]::TryOpenExisting($mName, [ref]$mx)) { $acq=$false; try { $acq=$mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $acq=$true } catch {}; if ($acq) { try { $mx.ReleaseMutex() } catch {} } else { $dup=$true }; try { $mx.Dispose() } catch {} } } catch [System.UnauthorizedAccessException] { $dup=$true } catch {}; if ($dup) { $pref=(Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name PreferredUILanguages -EA SilentlyContinue).PreferredUILanguages; $isVi=($pref -and $pref[0] -like 'vi*') -or ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'vi*'); Add-Type -AssemblyName System.Windows.Forms -EA SilentlyContinue; $msg=if($isVi){\"WCaO đang chạy trên hệ thống.`nVui lòng kiểm tra thanh tác vụ hoặc đóng cửa sổ cũ trước khi mở phiên mới.\"}else{\"WCaO is already running on this system.`nPlease check the taskbar or close the existing window before opening a new session.\"}; [void][System.Windows.Forms.MessageBox]::Show($msg,'WCaO',[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Information); exit 0 }; Start-Process wt.exe -ArgumentList ('cmd.exe /d /s /c \"\"' + ($env:WCAO_BAT_PATH -replace ';', '\;') + '\"\"')"
         exit /b
     )
 )
@@ -48,10 +48,14 @@ using System.Runtime.InteropServices;
 public class ConsoleMouse {
     public const int STD_INPUT_HANDLE = -10;
     public const int STD_OUTPUT_HANDLE = -11;
+    public const int ENABLE_LINE_INPUT = 0x0002;
+    public const int ENABLE_ECHO_INPUT = 0x0004;
+    public const int ENABLE_WINDOW_INPUT = 0x0008;
     public const int ENABLE_MOUSE_INPUT = 0x0010;
     public const int ENABLE_EXTENDED_FLAGS = 0x0080;
     public const int ENABLE_QUICK_EDIT_MODE = 0x0040;
     public const int ENABLE_VIRTUAL_TERMINAL_PROCESSING = 0x0004;
+    public static int OriginalInputMode = -1;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetConsoleOutputCP(uint wCodePageID);
@@ -129,12 +133,7 @@ public class ConsoleMouse {
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
 
     [DllImport("user32.dll")]
-    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-
-    [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    public static extern uint RegisterWindowMessage(string lpString);
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
@@ -143,22 +142,94 @@ public class ConsoleMouse {
     public const uint SWP_NOSIZE = 0x0001;
     public const uint SWP_NOZORDER = 0x0004;
 
+    [DllImport("imm32.dll")]
+    public static extern IntPtr ImmAssociateContext(IntPtr hWnd, IntPtr hIMC);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+    private const uint WM_INPUTLANGCHANGEREQUEST = 0x0050;
+    private static IntPtr _savedTerminalHwnd = IntPtr.Zero;
+    private static IntPtr _savedHkl = IntPtr.Zero;
+
+    public static bool SwitchOwnTerminalToEnglishIfVietnamese() {
+        try {
+            IntPtr fg = GetForegroundWindow();
+            if (fg == IntPtr.Zero) return false;
+            System.Text.StringBuilder cls = new System.Text.StringBuilder(128);
+            GetClassName(fg, cls, cls.Capacity);
+            string className = cls.ToString();
+            if (className != "CASCADIA_HOSTING_WINDOW_CLASS" && className != "ConsoleWindowClass") {
+                return false;
+            }
+            uint pid;
+            uint tid = GetWindowThreadProcessId(fg, out pid);
+            IntPtr curHkl = GetKeyboardLayout(tid);
+            long langId = curHkl.ToInt64() & 0xFFFF;
+            if (langId == 0x042A) {
+                _savedTerminalHwnd = fg;
+                _savedHkl = curHkl;
+                IntPtr enUsHkl = new IntPtr(0x04090409);
+                return PostMessage(fg, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, enUsHkl);
+            }
+        } catch {}
+        return false;
+    }
+
+    public static void RestoreOwnTerminalKeyboardLayout() {
+        try {
+            if (_savedTerminalHwnd != IntPtr.Zero && _savedHkl != IntPtr.Zero) {
+                PostMessage(_savedTerminalHwnd, WM_INPUTLANGCHANGEREQUEST, IntPtr.Zero, _savedHkl);
+                _savedTerminalHwnd = IntPtr.Zero;
+                _savedHkl = IntPtr.Zero;
+            }
+        } catch {}
+    }
+
+    public static void ApplyRawInputMode() {
+        IntPtr hInput = GetStdHandle(STD_INPUT_HANDLE);
+        int mode;
+        GetConsoleMode(hInput, out mode);
+        if (OriginalInputMode == -1) OriginalInputMode = mode;
+        mode &= ~(ENABLE_QUICK_EDIT_MODE | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT);
+        mode |= ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS | ENABLE_WINDOW_INPUT;
+        SetConsoleMode(hInput, mode);
+    }
+
     public static void EnableConsoleVT() {
         SetConsoleOutputCP(65001);
         SetConsoleCP(65001);
 
-        IntPtr hInput = GetStdHandle(STD_INPUT_HANDLE);
-        int mode;
-        GetConsoleMode(hInput, out mode);
-        mode &= ~ENABLE_QUICK_EDIT_MODE;
-        mode |= ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
-        SetConsoleMode(hInput, mode);
+        ApplyRawInputMode();
 
         IntPtr hOut = GetStdHandle(STD_OUTPUT_HANDLE);
         int outMode;
         GetConsoleMode(hOut, out outMode);
         outMode |= ENABLE_VIRTUAL_TERMINAL_PROCESSING;
         SetConsoleMode(hOut, outMode);
+
+        try {
+            IntPtr hWnd = GetConsoleWindow();
+            if (hWnd != IntPtr.Zero) ImmAssociateContext(hWnd, IntPtr.Zero);
+        } catch {}
+    }
+
+    public static void RestoreConsoleInputMode() {
+        try {
+            if (OriginalInputMode != -1) {
+                IntPtr hInput = GetStdHandle(STD_INPUT_HANDLE);
+                SetConsoleMode(hInput, OriginalInputMode);
+            }
+        } catch {}
     }
 
     [DllImport("user32.dll")]
@@ -273,6 +344,15 @@ function Set-CursorPos($x, $y) {
     } catch {}
 }
 
+function Get-KeyEventFallbackChar($keyEvent) {
+    if (($keyEvent.dwControlKeyState -band 0x000F) -ne 0) { return "" }
+    $vk = $keyEvent.wVirtualKeyCode
+    if ($vk -ge 0x30 -and $vk -le 0x39) { return [string][char]$vk }
+    if ($vk -ge 0x60 -and $vk -le 0x69) { return [string][char]($vk - 0x30) }
+    if ($vk -ge 0x41 -and $vk -le 0x5A) { return [string][char]$vk }
+    return ""
+}
+
 # --- [1.4] Window Metrics ---
 try { [Console]::Clear() } catch {}
 try { [Console]::CursorVisible = $false } catch {}
@@ -319,7 +399,7 @@ $chrLD    = [string][char]0x251C
 $script:AnsiRegex = [regex]::new('\x1b\[[0-9;]*m', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 $script:LeadingAnsiRegex = [regex]::new('^(\x1b\[[0-9;]*m)+', [System.Text.RegularExpressions.RegexOptions]::Compiled)
 # --- [2.2] Global State & Flags ---
-$VERSION = "6.3.4"
+$VERSION = "6.3.5"
 $TOOLNAME = "Windows Cleanup & Optimizer"
 
 # Single-Instance Mutex Guard (Prevent running duplicate instances & recover abandoned mutex after crash)
@@ -346,7 +426,22 @@ for ($i = 0; $i -lt 5; $i++) {
     Start-Sleep -Milliseconds 150
 }
 if (-not $script:createdNew -and -not $env:WCAO_DEBUG) {
-    $isSysVi = ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'vi*')
+    $isSysVi = $false
+    try {
+        $prefUi = (Get-ItemProperty -Path "HKCU:\Control Panel\Desktop" -Name "PreferredUILanguages" -ErrorAction SilentlyContinue).PreferredUILanguages
+        if ($prefUi -and $prefUi.Count -gt 0 -and ([string]$prefUi[0] -like 'vi*')) {
+            $isSysVi = $true
+        } elseif ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'vi*') {
+            $isSysVi = $true
+        } else {
+            $profLangs = (Get-ItemProperty -Path "HKCU:\Control Panel\International\User Profile" -Name "Languages" -ErrorAction SilentlyContinue).Languages
+            if ($profLangs -and $profLangs.Count -gt 0 -and ([string]$profLangs[0] -like 'vi*')) {
+                $isSysVi = $true
+            }
+        }
+    } catch {
+        $isSysVi = ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'vi*')
+    }
     try {
         Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
         $dupMsg = if ($isSysVi) {
@@ -445,11 +540,6 @@ function Resolve-AbsoluteFilePath([string]$filePath) {
     }
 }
 
-function Write-Utf8NoBomFile([string]$filePath, [string]$content) {
-    $fullPath = Resolve-AbsoluteFilePath $filePath
-    [System.IO.File]::WriteAllText($fullPath, $content, $script:utf8NoBom)
-}
-
 function Write-Utf8NoBomLines([string]$filePath, [string[]]$lines) {
     $fullPath = Resolve-AbsoluteFilePath $filePath
     [System.IO.File]::WriteAllLines($fullPath, $lines, $script:utf8NoBom)
@@ -543,7 +633,7 @@ $script:menuCatalog = @{
             @{ TextVi = "*[1] Xóa bộ đệm cập nhật";       TextEn = "*[1] Clear Update Cache";       Handler = "Invoke-ClearWinUpdate" }
             @{ TextVi = "*[2] Tạo điểm khôi phục";     TextEn = "*[2] Create Restore Point";     Handler = "Invoke-CreateRestorePoint" }
             @{ TextVi = "*[3] RAM ảo & Ngủ đông [i]";TextEn = "*[3] Pagefile & Hibernation [i]";Handler = "Invoke-PagefileMenu"; RequireExpert = $true }
-            @{ TextVi = "[4] Đổi tên hàng loạt";        TextEn = "[4] Quick Rename";              Color = $cLightYellow; Handler = "Invoke-QuickRenamePro" }
+            @{ TextVi = "[4] Đổi tên hàng loạt";        TextEn = "[4] Quick Rename";              Color = $cLightYellow; Handler = "Invoke-QuickRename" }
             @{ TextVi = "*[5] Xóa thư mục Windows.old [i]";TextEn = "*[5] Remove Windows.old [i]"; Handler = "Invoke-RemoveWindowsOld"; RequireExpert = $true }
             @{ TextVi = "[6] Quản lý ứng dụng Winget";  TextEn = "[6] Winget Power Tools";        Handler = "Invoke-WingetDashboard" }
         )
@@ -862,6 +952,13 @@ function Initialize-DefaultTranslations() {
     Register-Translation "ĐỔI TÊN HÀNG LOẠT" "QUICK RENAME"
     Register-Translation "CÔNG CỤ WINGET" "WINGET POWER TOOLS"
     Register-Translation "TỰ ĐỘNG BẢO TRÌ HỆ THỐNG" "AUTO MAINTENANCE"
+    Register-Translation "THỰC THI: DỌN DẸP NHANH" "EXECUTION: QUICK CLEANUP"
+    Register-Translation "DỌN DẸP CHUYÊN SÂU" "EXECUTION: DEEP CLEANUP"
+    Register-Translation "XÓA CẤU HÌNH NGUỒN TÙY CHỈNH" "DELETE POWER PLAN"
+    Register-Translation "XÓA BỘ ĐỆM WINDOWS UPDATE" "CLEAR WINDOWS UPDATE CACHE"
+    Register-Translation "XÓA THƯ MỤC WINDOWS.OLD" "REMOVE WINDOWS.OLD FOLDER"
+    Register-Translation "CÀI ĐẶT PHẦN MỀM CẦN THIẾT" "INSTALL ESSENTIAL PACKAGES"
+    Register-Translation "XÁC NHẬN CÀI ĐẶT GÓI" "CONFIRM PACKAGE INSTALL"
     Register-Translation "Đường dẫn thư mục" "Folder path"
 }
 Initialize-DefaultTranslations
@@ -1238,6 +1335,8 @@ function Invoke-CleanExit() {
         try { $script:appMutex.Dispose() } catch {}
         $script:appMutex = $null
     }
+    try { [ConsoleMouse]::RestoreOwnTerminalKeyboardLayout() } catch {}
+    try { [ConsoleMouse]::RestoreConsoleInputMode() } catch {}
     try { [Console]::Clear() } catch {}
     try { [Console]::CursorVisible = $true } catch {}
     Write-Host "${cGreen}$(T 'Cảm ơn bạn đã sử dụng Windows Cleanup & Optimizer (WCaO)!' 'Thank you for using Windows Cleanup & Optimizer (WCaO)!')${cReset}"
@@ -1248,7 +1347,7 @@ try {
 } catch {}
 
 # --- [4.2] Async Command Runner ---
-function Run-And-LogCommand($cmdStr, $argStr = "", [int[]]$AcceptableExitCodes = @(0)) {
+function Run-And-LogCommand($cmdStr, $argStr = "", [int[]]$AcceptableExitCodes = @(0), [scriptblock]$OnTick = $null) {
     Write-RightLog "IN" "$cmdStr $argStr" $cYellow
     $pinfo = New-Object System.Diagnostics.ProcessStartInfo
     $pinfo.FileName = $cmdStr
@@ -1264,6 +1363,7 @@ function Run-And-LogCommand($cmdStr, $argStr = "", [int[]]$AcceptableExitCodes =
 
     $script:currentJobProgress = -1
     $lastLogTick = [Environment]::TickCount
+    $lastTickCb = [Environment]::TickCount
 
     $script:lastTaskCancelled = $false
     $script:isTaskRunning = $true
@@ -1315,6 +1415,11 @@ function Run-And-LogCommand($cmdStr, $argStr = "", [int[]]$AcceptableExitCodes =
                         $lastLogTick = $nowTick
                     }
                 }
+            }
+
+            if ($OnTick -and [math]::Abs([Environment]::TickCount - $lastTickCb) -ge 80) {
+                $lastTickCb = [Environment]::TickCount
+                try { & $OnTick } catch {}
             }
 
             if ($global:currentProgressMsg) {
@@ -2057,7 +2162,7 @@ function Redraw-CurrentActionBox() {
     $actTitle = if ($global:currentActionTitleVi -and $global:currentActionTitleEn) {
         if ($isVi) { $global:currentActionTitleVi } else { $global:currentActionTitleEn }
     } elseif ($global:currentActionName) {
-        Get-TranslatedString $global:currentActionName (if ($isVi) { "Vietnamese" } else { "English" })
+        Get-TranslatedString $global:currentActionName $(if ($isVi) { "Vietnamese" } else { "English" })
     } else {
         ""
     }
@@ -2090,8 +2195,8 @@ function Start-ActionView($title, $borderColor = $cCyan, $titleEn = $null, [swit
     Get-TermSize
     $leftH = [math]::Max(5, $script:termH - 4)
 
-    $cleanTitle = $title -replace '^EXECUTION:\s*', ''
-    $cleanEn = if ($titleEn) { $titleEn -replace '^EXECUTION:\s*', '' } else { $cleanTitle }
+    $cleanTitle = $title -replace '^(EXECUTION|THỰC THI):\s*', ''
+    $cleanEn = if ($titleEn) { $titleEn -replace '^(EXECUTION|THỰC THI):\s*', '' } else { $cleanTitle }
     $global:currentActionTitleVi = $cleanTitle
     $global:currentActionTitleEn = $cleanEn
     $global:currentActionBorderColor = $borderColor
@@ -2348,6 +2453,7 @@ function Sync-LeftActionMenu([object[]]$items, $feedback = $null) {
     $leftConsoleLines.Clear()
     $global:leftActionItems.Clear()
     $global:currentYesNoLineIdx = -1
+    $global:currentProgressMsg = $null
     $isVi = ($global:selectedLang -eq "Vietnamese")
 
     foreach ($it in $items) {
@@ -3609,6 +3715,10 @@ function Wait-SingleKey($prompt, $validKeys = @('Y','N'), $timeoutMs = 0) {
                 if ($rec.EventType -eq 1 -and $rec.KeyEvent.bKeyDown -ne 0) {
                     $vk = $rec.KeyEvent.wVirtualKeyCode
                     $char = $rec.KeyEvent.UnicodeChar.ToString().ToUpper()
+                    if (($char -notin $validKeys) -and ($char -ne 'Y' -and $char -ne 'N')) {
+                        $fbChar = Get-KeyEventFallbackChar $rec.KeyEvent
+                        if ($fbChar) { $char = $fbChar }
+                    }
                     if ($isYesNo -and ($vk -eq 0x0D -or $char -eq 'Y')) {
                         $script:lastActionEscPressed = $false
                         Lock-Input 300
@@ -3936,8 +4046,9 @@ function Invoke-MenuItem($targetItem) {
             }
         } finally {
             $global:onLanguageChanged = $null
+            $global:actionBreadcrumbs.Clear()
             $script:adapterLoading = $false
-        $script:isTaskRunning = $false
+            $script:isTaskRunning = $false
             $script:isBatchTaskRunning = $false
             $script:batchTaskDepth = 0
             $script:activeFooterHintRange = $null
@@ -3952,13 +4063,29 @@ function Invoke-MenuItem($targetItem) {
             } elseif ($global:currentActionName -or $leftConsoleLines.Count -gt 0) {
                 $leftConsoleLines.Clear()
                 $global:currentActionName = $null
+                $global:currentActionTitleVi = $null
+                $global:currentActionTitleEn = $null
                 $global:currentActionBorderColor = $null
                 Update-IdleActivity
                 Draw-LeftMenu $false
                 Draw-StatusPane
             }
+            Lock-Input 250
         }
     }
+}
+
+function Invoke-ShellExecuteNonElevated([string]$filePath, [string]$arguments = "", [int]$showCmd = 1) {
+    try {
+        $shellApp = New-Object -ComObject Shell.Application
+        $dh = 0
+        $desktop = $shellApp.Windows().FindWindowSW(0, 0, 8, [ref]$dh, 1)
+        if ($desktop) {
+            $desktop.Document.Application.ShellExecute($filePath, $arguments, "", "open", $showCmd)
+            return $true
+        }
+    } catch {}
+    return $false
 }
 
 function Invoke-ElevateAdmin() {
@@ -4267,12 +4394,24 @@ function Invoke-DefragDrive() {
 function Restart-EdgeIfRunning() {
     $edgeProcs = Get-Process msedge -ErrorAction SilentlyContinue
     if ($edgeProcs) {
-        Write-LeftConsole (T " [i] Đang khởi động lại Edge..." " [i] Restarting Edge to apply...") $cYellow
-        $edgeProcs | ForEach-Object { [void]$_.CloseMainWindow() }
-        $deadline = [DateTime]::Now.AddSeconds(4)
-        while ((Get-Process msedge -EA SilentlyContinue) -and [DateTime]::Now -lt $deadline) { Start-Sleep -Milliseconds 300 }
-        Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Milliseconds 500
+        $msgRestart = T "Đang khởi động lại Edge..." "Restarting Edge to apply..."
+        $global:currentProgressMsg = $null
+        Write-LeftConsoleProgress $msgRestart $cYellow
+        $edgeProcs | ForEach-Object { try { [void]$_.CloseMainWindow() } catch {} }
+        $deadline = [DateTime]::Now.AddSeconds(5)
+        while ((Get-Process msedge -EA SilentlyContinue) -and [DateTime]::Now -lt $deadline) {
+            Start-Sleep -Milliseconds 120
+            Write-LeftConsoleProgress $msgRestart $cYellow
+        }
+        if (Get-Process msedge -EA SilentlyContinue) {
+            Stop-Process -Name msedge -Force -ErrorAction SilentlyContinue
+            $killDeadline = [DateTime]::Now.AddSeconds(3)
+            while ((Get-Process msedge -EA SilentlyContinue) -and [DateTime]::Now -lt $killDeadline) {
+                Start-Sleep -Milliseconds 100
+                Write-LeftConsoleProgress $msgRestart $cYellow
+            }
+        }
+        Start-Sleep -Milliseconds 300
         $desk = [Environment]::GetFolderPath('Desktop')
         $paths = @(
             "$env:AppData\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Microsoft Edge.lnk",
@@ -4282,14 +4421,16 @@ function Restart-EdgeIfRunning() {
         )
         $edgeLnk = $null
         foreach ($p in $paths) { if (Test-Path -LiteralPath $p) { $edgeLnk = $p; break } }
+        $targetExe = $null
+        $targetArgs = '--restore-last-session'
         if ($edgeLnk) {
             $sh = $null; $s = $null
             try {
                 $sh = New-Object -ComObject WScript.Shell
                 $s = $sh.CreateShortcut($edgeLnk)
                 if ($s.TargetPath -and (Test-Path -LiteralPath $s.TargetPath)) {
-                    $launchArgs = (($s.Arguments + '').Trim() + ' --restore-last-session').Trim()
-                    Start-Process $s.TargetPath -ArgumentList $launchArgs
+                    $targetExe = $s.TargetPath
+                    $targetArgs = (($s.Arguments + '').Trim() + ' --restore-last-session').Trim()
                 }
             } catch {}
             finally {
@@ -4299,8 +4440,20 @@ function Restart-EdgeIfRunning() {
         } else {
             $x86 = [System.Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
             $cands = @(($x86 + '\Microsoft\Edge\Application\msedge.exe'), ($env:ProgramFiles + '\Microsoft\Edge\Application\msedge.exe'))
-            foreach ($c in $cands) { if (Test-Path -LiteralPath $c) { Start-Process $c -ArgumentList '--restore-last-session'; break } }
+            foreach ($c in $cands) {
+                if (Test-Path -LiteralPath $c) { $targetExe = $c; break }
+            }
         }
+        if ($targetExe) {
+            $launchedNonElev = $false
+            if ($isAdmin) {
+                $launchedNonElev = Invoke-ShellExecuteNonElevated $targetExe $targetArgs 1
+            }
+            if (-not $launchedNonElev) {
+                Start-Process $targetExe -ArgumentList $targetArgs
+            }
+        }
+        Update-LeftConsoleLine (T " [OK] Đã khởi động lại Edge." " [OK] Edge restarted.") $cGreen
     }
 }
 
@@ -4309,6 +4462,8 @@ function Invoke-EdgeFix() {
     Write-DebugLog "&&" "[3.3] Invoking Edge Rounded Corners Fix..."
     Start-ActionView "SỬA LỖI BO VIỀN EDGE" $cCyan "EDGE ROUNDED CORNERS FIX" -IdleMode
     $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+    $regLmP = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+    $policyNames = @('Windows11VisualEffectsEnabled', 'StartupBoostEnabled', 'BackgroundModeEnabled')
     $activeDisableFeature = "msFeatureGroupNewLookAndFeelHoldout"
     $legacyEnableFeature  = "msForceNoRoundedCornerAndMargin"
     $shortcutDirs = @(
@@ -4323,15 +4478,30 @@ function Invoke-EdgeFix() {
     $feedback = $null
 
     while ($true) {
-        $regApplied = $false
+        $regAllApplied = $false
+        $regAnyApplied = $false
         try {
             $props = Get-ItemProperty -Path $regP -ErrorAction SilentlyContinue
-            if ($props -and $props.Windows11VisualEffectsEnabled -eq 0 -and $props.StartupBoostEnabled -eq 0 -and $props.BackgroundModeEnabled -eq 0) {
-                $regApplied = $true
+            if ($props) {
+                if ($props.Windows11VisualEffectsEnabled -eq 0 -and $props.StartupBoostEnabled -eq 0 -and $props.BackgroundModeEnabled -eq 0) {
+                    $regAllApplied = $true
+                }
+                foreach ($pn in $policyNames) {
+                    if ($null -ne $props.$pn) { $regAnyApplied = $true }
+                }
+            }
+        } catch {}
+        try {
+            $lmProps = Get-ItemProperty -Path $regLmP -ErrorAction SilentlyContinue
+            if ($lmProps) {
+                foreach ($pn in $policyNames) {
+                    if ($null -ne $lmProps.$pn) { $regAnyApplied = $true }
+                }
             }
         } catch {}
 
         $hasLegacyFlag = $false
+        $hasActiveFlag = $false
         $missingActiveFlag = $false
         $edgeShortcutCount = 0
         $shCheck = $null
@@ -4347,6 +4517,7 @@ function Invoke-EdgeFix() {
                                 $edgeShortcutCount++
                                 $a = [string]$s.Arguments
                                 if ($a -match [regex]::Escape($legacyEnableFeature)) { $hasLegacyFlag = $true }
+                                if ($a -match [regex]::Escape($activeDisableFeature)) { $hasActiveFlag = $true }
                                 if ($a -notmatch ('--disable-features=[^\s]*\b' + [regex]::Escape($activeDisableFeature) + '\b')) {
                                     $missingActiveFlag = $true
                                 }
@@ -4363,13 +4534,14 @@ function Invoke-EdgeFix() {
             if ($shCheck) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($shCheck) | Out-Null } catch {} }
         }
 
-        $isApplied = $regApplied -and (-not $hasLegacyFlag) -and ($edgeShortcutCount -eq 0 -or -not $missingActiveFlag)
-        $isOutdated = $regApplied -and (-not $isApplied)
+        $isApplied = $regAllApplied -and (-not $hasLegacyFlag) -and ($edgeShortcutCount -eq 0 -or -not $missingActiveFlag)
+        $isDefault = (-not $regAnyApplied) -and (-not $hasLegacyFlag) -and (-not $hasActiveFlag)
+        $isOutdated = (-not $isApplied) -and (-not $isDefault)
 
         $tag1 = if ($isApplied) { " (#)" } else { "" }
-        $tag2 = if (-not $isApplied -and -not $isOutdated) { " (#)" } else { "" }
-        $statusVi = if ($isApplied) { 'Đã tắt bo viền Edge' } elseif ($isOutdated) { 'Flag cũ / chưa đủ (bấm [1] để cập nhật)' } else { 'Mặc định' }
-        $statusEn = if ($isApplied) { 'Rounded corners disabled' } elseif ($isOutdated) { 'Outdated / partial fix (press [1] to update)' } else { 'Default' }
+        $tag2 = if ($isDefault) { " (#)" } else { "" }
+        $statusVi = if ($isApplied) { 'Đã tắt bo viền Edge' } elseif ($isOutdated) { 'Flag cũ / chưa đồng bộ' } else { 'Mặc định' }
+        $statusEn = if ($isApplied) { 'Rounded corners disabled' } elseif ($isOutdated) { 'Outdated / partial fix' } else { 'Default' }
         $menuItems = @(
             [PSCustomObject]@{
                 Vi    = " [i] Trạng thái: $statusVi"
@@ -4378,7 +4550,7 @@ function Invoke-EdgeFix() {
             },
             [PSCustomObject]@{ Vi = ""; En = ""; Color = $cWhite },
             [PSCustomObject]@{ Vi = " [1] Tắt bo viền Edge$tag1"; En = " [1] Disable rounded corners$tag1"; Color = $(if ($isApplied) { $cGreen } else { $cWhite }) },
-            [PSCustomObject]@{ Vi = " [2] Khôi phục mặc định Edge$tag2"; En = " [2] Restore default Edge$tag2"; Color = $(if (-not $isApplied -and -not $isOutdated) { $cGreen } else { $cWhite }) }
+            [PSCustomObject]@{ Vi = " [2] Khôi phục mặc định Edge$tag2"; En = " [2] Restore default Edge$tag2"; Color = $(if ($isDefault) { $cGreen } else { $cWhite }) }
         )
         Sync-LeftActionMenu $menuItems $feedback
         $feedback = $null
@@ -4390,14 +4562,21 @@ function Invoke-EdgeFix() {
 
         if ($eOpt -in @('1', '2')) {
             $applyFix = ($eOpt -eq '1')
-            if (($applyFix -and $isApplied) -or (-not $applyFix -and -not $isApplied -and -not $isOutdated -and -not $hasLegacyFlag)) {
+            if (($applyFix -and $isApplied) -or (-not $applyFix -and $isDefault)) {
                 $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                 continue
             }
-            $msgProg = if ($applyFix) { T "Đang áp dụng sửa lỗi Edge..." "Applying Edge fix..." } else { T "Đang gỡ bỏ sửa lỗi Edge..." "Restoring default Edge..." }
+
+            # Clear any stale feedback line before starting the loading spinner
+            Sync-LeftActionMenu $menuItems $null
+            Write-LeftConsole ""
+
+            $msgProg = if ($applyFix) { T "Đang áp dụng sửa lỗi Edge..." "Applying Edge fix..." } else { T "Đang khôi phục mặc định Edge..." "Restoring default Edge..." }
             $edgeFixScript = {
                 param([bool]$applyFix, [string[]]$dirs, [string]$activeDisableFeature, [string]$legacyEnableFeature)
                 $regP = "HKCU:\Software\Policies\Microsoft\Edge"
+                $regLmP = "HKLM:\SOFTWARE\Policies\Microsoft\Edge"
+                $policyNames = @('Windows11VisualEffectsEnabled', 'StartupBoostEnabled', 'BackgroundModeEnabled')
 
                 function Update-FeatureSwitch([string]$argStr, [string]$switchName, [string]$featureName, [bool]$shouldAdd) {
                     $pattern = '(?i)(^|\s)' + [regex]::Escape($switchName) + '=("[^"]*"|[^\s]+)'
@@ -4421,8 +4600,21 @@ function Invoke-EdgeFix() {
                     return ($result -replace '\s{2,}', ' ').Trim()
                 }
 
+                function Remove-EmptyPolicyKey([string]$path) {
+                    try {
+                        if (Test-Path -LiteralPath $path) {
+                            $k = Get-Item -LiteralPath $path -EA SilentlyContinue
+                            if ($k -and $k.ValueCount -eq 0 -and $k.SubKeyCount -eq 0) {
+                                Remove-Item -LiteralPath $path -EA SilentlyContinue
+                            }
+                        }
+                    } catch {}
+                }
+
                 $sh = $null
                 $patchedCount = 0
+                $lnkErrors = 0
+                $regFailed = $false
                 try {
                     $sh = New-Object -ComObject WScript.Shell
                     foreach ($d in ($dirs | Select-Object -Unique)) {
@@ -4441,7 +4633,9 @@ function Invoke-EdgeFix() {
                                             $patchedCount++
                                         }
                                     }
-                                } catch {}
+                                } catch {
+                                    $lnkErrors++
+                                }
                                 finally {
                                     if ($s) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($s) | Out-Null } catch {} }
                                 }
@@ -4449,28 +4643,51 @@ function Invoke-EdgeFix() {
                         }
                     }
                     if ($applyFix) {
-                        New-Item -Path $regP -Force -EA SilentlyContinue | Out-Null
-                        Set-ItemProperty -Path $regP -Name 'Windows11VisualEffectsEnabled' -Value 0 -Type DWord -EA SilentlyContinue
-                        Set-ItemProperty -Path $regP -Name 'StartupBoostEnabled' -Value 0 -Type DWord -EA SilentlyContinue
-                        Set-ItemProperty -Path $regP -Name 'BackgroundModeEnabled' -Value 0 -Type DWord -EA SilentlyContinue
+                        try {
+                            New-Item -Path $regP -Force -EA Stop | Out-Null
+                            foreach ($pn in $policyNames) {
+                                Set-ItemProperty -Path $regP -Name $pn -Value 0 -Type DWord -EA Stop
+                            }
+                        } catch {
+                            $regFailed = $true
+                        }
                     } else {
-                        Remove-ItemProperty -Path $regP -Name 'Windows11VisualEffectsEnabled' -EA SilentlyContinue
-                        Remove-ItemProperty -Path $regP -Name 'StartupBoostEnabled' -EA SilentlyContinue
-                        Remove-ItemProperty -Path $regP -Name 'BackgroundModeEnabled' -EA SilentlyContinue
+                        foreach ($pn in $policyNames) {
+                            try { Remove-ItemProperty -Path $regP -Name $pn -EA SilentlyContinue } catch {}
+                            try {
+                                if (Test-Path -LiteralPath $regLmP) {
+                                    $lmVal = Get-ItemProperty -Path $regLmP -Name $pn -EA SilentlyContinue
+                                    if ($null -ne $lmVal) {
+                                        Remove-ItemProperty -Path $regLmP -Name $pn -EA Stop
+                                    }
+                                }
+                            } catch {
+                                $regFailed = $true
+                            }
+                        }
+                        Remove-EmptyPolicyKey $regP
+                        Remove-EmptyPolicyKey $regLmP
                     }
-                    return $patchedCount
+                    return @{ Patched = $patchedCount; RegFailed = $regFailed; LnkErrors = $lnkErrors }
                 } finally {
                     if ($sh) { try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($sh) | Out-Null } catch {} }
                 }
             }
 
             $edgeCancelled = $false
+            $edgeRes = $null
             Enter-BatchTask
             try {
-                Invoke-ActionWithSpinner $edgeFixScript $msgProg $cYellow 8 @($applyFix, $shortcutDirs, $activeDisableFeature, $legacyEnableFeature) | Out-Null
+                $edgeRes = Invoke-ActionWithSpinner $edgeFixScript $msgProg $cYellow 8 @($applyFix, $shortcutDirs, $activeDisableFeature, $legacyEnableFeature)
                 if ($script:lastTaskCancelled) {
                     $edgeCancelled = $true
                 } else {
+                    $stepOkMsg = if ($applyFix) {
+                        T " [OK] Đã cập nhật cấu hình tắt bo viền." " [OK] Applied Edge corner settings."
+                    } else {
+                        T " [OK] Đã gỡ cờ & chính sách Edge." " [OK] Cleared Edge flags & policy."
+                    }
+                    Update-LeftConsoleLine $stepOkMsg $cGreen
                     Run-And-LogCommand "ie4uinit.exe" "-show" | Out-Null
                     Restart-EdgeIfRunning
                 }
@@ -4483,20 +4700,48 @@ function Invoke-EdgeFix() {
                 continue
             }
 
+            $pCnt = if ($edgeRes -and $null -ne $edgeRes.Patched) { $edgeRes.Patched } else { 0 }
+            $lErr = if ($edgeRes -and $null -ne $edgeRes.LnkErrors) { $edgeRes.LnkErrors } else { 0 }
+            $rFail = if ($edgeRes -and $edgeRes.RegFailed) { $true } else { $false }
+            if ($lErr -gt 0 -or $rFail) {
+                Write-RightLog "WARN" (T "Hoàn tất có cảnh báo (lối tắt lỗi: $lErr, registry lỗi: $rFail)" "Finished with warnings (shortcut errors: $lErr, reg error: $rFail)") $cYellow
+            }
+
             if ($applyFix) {
-                Write-RightLog "OUT" (T "Đã áp dụng sửa lỗi bo viền Edge & cập nhật lối tắt" "Applied Edge rounded corners fix & patched shortcuts") $cGreen
+                Write-RightLog "OUT" (T "Đã áp dụng sửa lỗi bo viền Edge ($pCnt lối tắt)" "Applied Edge rounded corners fix ($pCnt shortcut(s))") $cGreen
                 Set-Activity "OK" (T "Đã tắt bo viền Edge" "Applied: Edge Fix") $cGreen
                 $feedback = [PSCustomObject]@{ Vi = " [OK] Đã tắt bo viền Edge."; En = " [OK] Edge rounded fix applied."; Color = $cGreen }
             } else {
-                Write-RightLog "OUT" (T "Đã khôi phục góc bo viền Edge mặc định" "Restored default Edge rounded corners") $cGreen
+                Write-RightLog "OUT" (T "Đã khôi phục góc bo viền Edge mặc định ($pCnt lối tắt)" "Restored default Edge rounded corners ($pCnt shortcut(s))") $cGreen
                 Set-Activity "OK" (T "Đã khôi phục viền Edge" "Restored default Edge") $cGreen
                 $feedback = [PSCustomObject]@{ Vi = " [OK] Đã khôi phục mặc định Edge."; En = " [OK] Edge fix removed."; Color = $cGreen }
             }
+            Start-Sleep -Milliseconds 300
         }
     }
 }
 
 # --- [3.4] Optimize Power Plan ---
+function Get-LocalizedPowerPlanName([string]$guid, [string]$rawName) {
+    $g = if ($guid) { $guid.Trim().ToLowerInvariant() } else { "" }
+    $norm = if ($rawName) { $rawName.Normalize([System.Text.NormalizationForm]::FormC).Trim().ToLowerInvariant() } else { "" }
+
+    if ($g -eq '381b4222-f694-41f0-9685-ff5bb260df2e' -or $norm -in @('balanced', 'cân đối', 'can doi')) {
+        return @{ Vi = "Cân đối"; En = "Balanced" }
+    }
+    if ($g -eq '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c' -or $norm -in @('high performance', 'hiệu năng cao', 'hiệu suất cao', 'hieu nang cao')) {
+        return @{ Vi = "Hiệu năng cao"; En = "High performance" }
+    }
+    if ($g -eq 'a1841308-3541-4fab-bc81-f71556f20b4a' -or $norm -in @('power saver', 'bộ bảo vệ nguồn điện', 'tiết kiệm điện', 'bo bao ve nguon dien')) {
+        return @{ Vi = "Tiết kiệm điện"; En = "Power saver" }
+    }
+    if ($g -eq 'e9a42b02-d5df-448d-aa00-03f14749eb61' -or $norm -in @('ultimate performance', 'hiệu suất cao nhất', 'hiệu năng tối đa', 'hieu suat cao nhat')) {
+        return @{ Vi = "Hiệu suất cao nhất"; En = "Ultimate Performance" }
+    }
+    $cleanRaw = if ($rawName) { $rawName.Normalize([System.Text.NormalizationForm]::FormC).Trim() } else { "" }
+    return @{ Vi = $cleanRaw; En = $cleanRaw }
+}
+
 function Invoke-PowerPlan() {
     Write-DebugLog "&&" "[3.4] Invoking Optimize Power Plan..."
     if (-not (Require-AdminOrPrompt "TỐI ƯU CẤU HÌNH NGUỒN" "OPTIMIZE POWER PLAN")) { return }
@@ -4515,15 +4760,16 @@ function Invoke-PowerPlan() {
         foreach ($l in ($rawList -split "`r?\n")) {
             if ($l -match '([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\s+\(([^)]+)\)(\s*\*+)?') {
                 $guid = $matches[1]
-                $name = $matches[2]
+                $rawName = $matches[2]
                 $isActive = [bool]($matches[3])
-                $schemes.Add([PSCustomObject]@{ GUID = $guid; Name = $name; IsActive = $isActive })
+                $loc = Get-LocalizedPowerPlanName $guid $rawName
+                $schemes.Add([PSCustomObject]@{ GUID = $guid; Name = $loc.En; NameVi = $loc.Vi; NameEn = $loc.En; RawName = $rawName; IsActive = $isActive })
             }
         }
 
         $activePlan = $schemes | Where-Object { $_.IsActive } | Select-Object -First 1
-        $activeNameVi = if ($activePlan) { $activePlan.Name } else { "Không rõ" }
-        $activeNameEn = if ($activePlan) { $activePlan.Name } else { "Unknown" }
+        $activeNameVi = if ($activePlan) { $activePlan.NameVi } else { "Không rõ" }
+        $activeNameEn = if ($activePlan) { $activePlan.NameEn } else { "Unknown" }
 
         $menuItems = [System.Collections.Generic.List[PSCustomObject]]::new()
         $menuItems.Add([PSCustomObject]@{ Vi = " [i] Đang dùng: $activeNameVi"; En = " [i] Active: $activeNameEn"; Color = $cYellow })
@@ -4536,7 +4782,7 @@ function Invoke-PowerPlan() {
             $validKeys += $k
             $tag = if ($sch.IsActive) { " (#)" } else { "" }
             $col = if ($sch.IsActive) { $cGreen } else { $cWhite }
-            $menuItems.Add([PSCustomObject]@{ Vi = " [$k] $($sch.Name)$tag"; En = " [$k] $($sch.Name)$tag"; Color = $col })
+            $menuItems.Add([PSCustomObject]@{ Vi = " [$k] $($sch.NameVi)$tag"; En = " [$k] $($sch.NameEn)$tag"; Color = $col })
         }
         if ($schemes.Count -gt 5) {
             $menuItems.Add([PSCustomObject]@{ Vi = " [i] Hiển thị 5 cấu hình đầu."; En = " [i] Showing top 5 power schemes."; Color = $cGray })
@@ -4564,11 +4810,11 @@ function Invoke-PowerPlan() {
                     $feedback = [PSCustomObject]@{ Vi = " [i] Đang ở chế độ này."; En = " [i] Already in this mode."; Color = $cYellow }
                     continue
                 }
-                Write-RightLog "IN" (T "Đang kích hoạt cấu hình nguồn $($target.Name)..." "Activating Power Plan $($target.Name)...") $cYellow
+                Write-RightLog "IN" (T "Đang kích hoạt cấu hình nguồn $($target.NameVi)..." "Activating Power Plan $($target.NameEn)...") $cYellow
                 Run-And-LogCommand "powercfg" "/setactive $($target.GUID)" | Out-Null
-                Write-RightLog "OUT" (T "Đã kích hoạt cấu hình nguồn: $($target.Name)" "Activated Power Plan: $($target.Name)") $cWhite
-                Set-Activity "OK" (T "Đã kích hoạt: $($target.Name)" "Activated: $($target.Name)") $cGreen
-                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã bật: $($target.Name)"; En = " [OK] Activated: $($target.Name)"; Color = $cGreen }
+                Write-RightLog "OUT" (T "Đã kích hoạt cấu hình nguồn: $($target.NameVi)" "Activated Power Plan: $($target.NameEn)") $cWhite
+                Set-Activity "OK" (T "Đã kích hoạt: $($target.NameVi)" "Activated: $($target.NameEn)") $cGreen
+                $feedback = [PSCustomObject]@{ Vi = " [OK] Đã bật: $($target.NameVi)"; En = " [OK] Activated: $($target.NameEn)"; Color = $cGreen }
             }
         } elseif ($sel -eq "A") {
             Write-RightLog "IN" (T "Đang thêm gói hiệu năng tối đa..." "Adding Ultimate Performance Power Plan...") $cYellow
@@ -4598,7 +4844,8 @@ function Invoke-PowerPlan() {
                 for ($di = 0; $di -lt [math]::Min(5, $deletable.Count); $di++) {
                     $dk = [string]($di + 1)
                     $delKeys += $dk
-                    Write-LeftConsole " [$dk] $($deletable[$di].Name)" $cWhite
+                    $dLabel = if ($global:selectedLang -eq "Vietnamese") { $deletable[$di].NameVi } else { $deletable[$di].NameEn }
+                    Write-LeftConsole " [$dk] $dLabel" $cWhite
                 }
                 $dSel = Wait-SingleKey $null ($delKeys + @('Q', 'LANG_CHANGED'))
                 if ($script:pendingBreadcrumbNav) { return }
@@ -4607,14 +4854,14 @@ function Invoke-PowerPlan() {
                 if ($dSel -in $delKeys) {
                     $delTarget = $deletable[[int]$dSel - 1]
                     Write-LeftConsole ""
-                    $ans = Wait-SingleKey (T "Xác nhận xóa $($delTarget.Name)?" "Confirm delete $($delTarget.Name)?") @('Y','N')
+                    $ans = Wait-SingleKey (T "Xác nhận xóa $($delTarget.NameVi)?" "Confirm delete $($delTarget.NameEn)?") @('Y','N')
                     if ($script:pendingBreadcrumbNav) { return }
                     if ($ans -eq 'Y') {
                         Run-And-LogCommand "powercfg" "/delete $($delTarget.GUID)" | Out-Null
-                        Write-LeftConsole (T " [OK] Đã xóa: $($delTarget.Name)" " [OK] Deleted: $($delTarget.Name)") $cGreen
-                        Write-RightLog "OUT" (T "Đã xóa cấu hình nguồn: $($delTarget.Name)" "Deleted Power Plan: $($delTarget.Name)") $cWhite
-                        Set-Activity "OK" (T "Đã xóa: $($delTarget.Name)" "Deleted: $($delTarget.Name)") $cGreen
-                        $feedback = [PSCustomObject]@{ Vi = " [OK] Đã xóa: $($delTarget.Name)"; En = " [OK] Deleted: $($delTarget.Name)"; Color = $cGreen }
+                        Write-LeftConsole (T " [OK] Đã xóa: $($delTarget.NameVi)" " [OK] Deleted: $($delTarget.NameEn)") $cGreen
+                        Write-RightLog "OUT" (T "Đã xóa cấu hình nguồn: $($delTarget.NameVi)" "Deleted Power Plan: $($delTarget.NameEn)") $cWhite
+                        Set-Activity "OK" (T "Đã xóa: $($delTarget.NameVi)" "Deleted: $($delTarget.NameEn)") $cGreen
+                        $feedback = [PSCustomObject]@{ Vi = " [OK] Đã xóa: $($delTarget.NameVi)"; En = " [OK] Deleted: $($delTarget.NameEn)"; Color = $cGreen }
                         Start-Sleep -Milliseconds 600
                     }
                     break
@@ -4753,12 +5000,32 @@ function Invoke-VisualEffects() {
 # --- [3.7] Win 11 Classic Context Menu ---
 function Invoke-ToggleContextMenu() {
     Write-DebugLog "&&" "[3.7] Invoking Toggle Windows 11 Classic Context Menu..."
-    $regP = "HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
+    # Windows 11 26H2 (Build 26300+) requires BOTH CLSID keys with empty REG_SZ (Default) value.
+    $osBuild = [Environment]::OSVersion.Version.Build
+    $classicClsids = @(
+        "{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}",
+        "{51668040-5e31-4023-bbe3-149163bd80f1}"
+    )
+    $needBoth = ($osBuild -ge 26300)
     Start-ActionView "MENU CHUỘT PHẢI WINDOWS 11" $cCyan "WINDOWS 11 CONTEXT MENU" -IdleMode
     $feedback = $null
 
     while ($true) {
-        $isClassic = Test-Path $regP
+        $checkIds = if ($needBoth) { $classicClsids } else { @($classicClsids[0]) }
+        $isClassic = $true
+        foreach ($cid in $checkIds) {
+            $okOne = $false
+            try {
+                $inprocP = "HKCU:\Software\Classes\CLSID\$cid\InprocServer32"
+                if (Test-Path -LiteralPath $inprocP) {
+                    $defVal = (Get-Item -LiteralPath $inprocP -ErrorAction SilentlyContinue).GetValue('', $null)
+                    if ($null -ne $defVal -and [string]$defVal -eq "") {
+                        $okOne = $true
+                    }
+                }
+            } catch {}
+            if (-not $okOne) { $isClassic = $false; break }
+        }
         $tag1 = if ($isClassic) { " (#)" } else { "" }
         $tag2 = if (-not $isClassic) { " (#)" } else { "" }
 
@@ -4786,7 +5053,28 @@ function Invoke-ToggleContextMenu() {
                 continue
             }
             Write-RightLog "IN" (T "Đang bật Menu chuột phải cổ điển Windows 10..." "Enabling Windows 10 Classic Context Menu...") $cYellow
-            New-Item -Path "$regP\InprocServer32" -Force | Out-Null
+            # PowerShell 5.1 strips empty "" args passed to native reg.exe, so write directly via .NET Registry API.
+            # Write BOTH CLSIDs so Windows 11 21H2-25H2 AND 26H2 (Build 26300+) all switch to classic menu.
+            $wroteClassic = $true
+            foreach ($cid in $classicClsids) {
+                try {
+                    $subPath = "Software\Classes\CLSID\$cid\InprocServer32"
+                    $rk = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($subPath, $true)
+                    if ($rk) {
+                        $rk.SetValue("", "", [Microsoft.Win32.RegistryValueKind]::String)
+                        $rk.Close()
+                    }
+                    $verifyVal = (Get-Item -LiteralPath "HKCU:\$subPath" -ErrorAction SilentlyContinue).GetValue('', $null)
+                    if ($null -eq $verifyVal -or [string]$verifyVal -ne "") { $wroteClassic = $false }
+                } catch {
+                    $wroteClassic = $false
+                }
+            }
+            if (-not $wroteClassic) {
+                Write-RightLog "ERROR" (T "Không thể ghi khóa registry Menu cổ điển Win 10." "Failed to write Win 10 Classic Menu registry key.") $cRed
+                $feedback = [PSCustomObject]@{ Vi = " [!] Không thể bật Menu cổ điển."; En = " [!] Failed to enable Classic Menu."; Color = $cRed }
+                continue
+            }
             Write-RightLog "OUT" (T "Đã bật Menu chuột phải cổ điển Windows 10" "Enabled Windows 10 Classic Context Menu") $cWhite
             Set-Activity "OK" (T "Menu cổ điển Windows 10" "Win 10 Classic Menu") $cGreen
             $menuItems[0] = [PSCustomObject]@{ Vi = " Trạng thái: Menu cổ điển Win 10"; En = " Status    : Win 10 Classic Menu"; Color = $cCyan }
@@ -4799,7 +5087,9 @@ function Invoke-ToggleContextMenu() {
                 continue
             }
             Write-RightLog "IN" (T "Đang khôi phục Menu chuột phải mặc định Windows 11..." "Restoring Windows 11 Context Menu...") $cYellow
-            Remove-Item $regP -Recurse -Force -EA SilentlyContinue
+            foreach ($cid in $classicClsids) {
+                Remove-Item -LiteralPath "HKCU:\Software\Classes\CLSID\$cid" -Recurse -Force -EA SilentlyContinue
+            }
             Write-RightLog "OUT" (T "Đã khôi phục Menu chuột phải mặc định Windows 11" "Restored Windows 11 Default Context Menu") $cWhite
             Set-Activity "OK" (T "Menu mặc định Windows 11" "Win 11 Default Menu") $cGreen
             $menuItems[0] = [PSCustomObject]@{ Vi = " Trạng thái: Menu mặc định Win 11"; En = " Status    : Win 11 Default Menu"; Color = $cGreen }
@@ -4833,10 +5123,12 @@ function Invoke-ToggleContextMenu() {
             } finally {
                 Exit-BatchTask
             }
+            $global:currentProgressMsg = $null
             if ($restartCancelled) {
                 Set-Activity "!" (T "Đã dừng: Khởi động lại Explorer" "Stopped: Restart Explorer") $cYellow
                 $feedback = [PSCustomObject]@{ Vi = " [-] Đã dừng khởi động lại Explorer."; En = " [-] Stopped Explorer restart."; Color = $cYellow }
             } else {
+                Set-Activity "OK" (T "Đã khởi động lại Explorer" "Explorer restarted") $cGreen
                 $feedback = [PSCustomObject]@{ Vi = " [OK] Đã khởi động lại Explorer!"; En = " [OK] Explorer restarted!"; Color = $cGreen }
             }
         } else {
@@ -4900,10 +5192,7 @@ function Invoke-SystemLicenseCenter() {
     # Ensure Console Mouse mode
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
     try {
-        $inMode = 0
-        [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
-        $inMode = ($inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)) -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
-        [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
+        [ConsoleMouse]::ApplyRawInputMode()
         [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
     } catch {}
 
@@ -5912,10 +6201,7 @@ function Invoke-NetworkCenter() {
     # Ensure Console Mouse mode
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
     try {
-        $inMode = 0
-        [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
-        $inMode = ($inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)) -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
-        [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
+        [ConsoleMouse]::ApplyRawInputMode()
         [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
     } catch {}
 
@@ -7467,8 +7753,8 @@ function Invoke-UndoBatchRename() {
 }
 
 # --- [5.4] Quick Rename ---
-function Invoke-QuickRenamePro {
-    Write-DebugLog "&&" "[5.4] Invoking Quick Rename Pro..."
+function Invoke-QuickRename {
+    Write-DebugLog "&&" "[5.4] Invoking Quick Rename..."
     Write-RightLog "IN" (T "Mở công cụ Đổi tên hàng loạt" "Opened Quick Rename") $cWhite
     Write-RightLog "INFO" (T "[i] Nhập đường dẫn thư mục để xử lý, hoặc gõ '9' để hoàn tác" "[i] Enter target folder path, or type '9' to undo") $cLightCyan
 
@@ -7618,10 +7904,7 @@ function Invoke-QuickRenamePro {
             # ConsoleMouse interactive loop for Quick Rename
             $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
             try {
-                $inMode = 0
-                [ConsoleMouse]::GetConsoleMode($hInput, [ref]$inMode) | Out-Null
-                $inMode = ($inMode -band (-bnot [ConsoleMouse]::ENABLE_QUICK_EDIT_MODE)) -bor [ConsoleMouse]::ENABLE_MOUSE_INPUT -bor [ConsoleMouse]::ENABLE_EXTENDED_FLAGS
-                [ConsoleMouse]::SetConsoleMode($hInput, $inMode) | Out-Null
+                [ConsoleMouse]::ApplyRawInputMode()
                 [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null
             } catch {}
             $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
@@ -7743,7 +8026,7 @@ function Invoke-QuickRenamePro {
             Update-IdleActivity
             Draw-LeftMenu $false
             Draw-StatusPane
-            Write-RightLog "$" (T "Đã thoát Đổi tên hàng loạt" "Exited Quick Rename Pro") $cDim
+            Write-RightLog "$" (T "Đã thoát Đổi tên hàng loạt" "Exited Quick Rename") $cDim
             return
         }
 
@@ -8249,6 +8532,8 @@ function Invoke-WingetDashboard() {
     $script:wingetAppList = @()
     $script:maxWingetOffset = 0
     $script:isDraggingWingetScroll = $false
+    $script:wingetSpinIdx = 0
+    $wingetTableViewW = 31
 
     function Local:Update-WingetHeader() {
         $isVi = ($global:selectedLang -eq "Vietnamese")
@@ -8277,14 +8562,14 @@ function Invoke-WingetDashboard() {
             $app.IdLen   = $app.Id.Length
         }
 
-        $script:maxRowLen = 38
+        $script:maxRowLen = $wingetTableViewW
         if ($script:hdrRaw.Length -gt $script:maxRowLen) { $script:maxRowLen = $script:hdrRaw.Length }
         foreach ($app in $script:wingetAppList) {
             if ($app.FullRow.Length -gt $script:maxRowLen) {
                 $script:maxRowLen = $app.FullRow.Length
             }
         }
-        $script:maxWingetOffset = [math]::Max(0, $script:maxRowLen - 38)
+        $script:maxWingetOffset = [math]::Max(0, $script:maxRowLen - $wingetTableViewW)
     }
 
     function Local:Query-WingetUpdates() {
@@ -8300,7 +8585,7 @@ function Invoke-WingetDashboard() {
         $script:colIdW   = 4
         $isViHdr = ($global:selectedLang -eq "Vietnamese")
         $script:hdrRaw   = if ($isViHdr) { ("Tên").PadRight(6) + ("ID").PadRight(4) + "Cập nhật" } else { ("Name").PadRight(6) + ("Id").PadRight(4) + "Update" }
-        $script:maxRowLen = 38
+        $script:maxRowLen = $wingetTableViewW
         $script:maxWingetOffset = 0
 
         $rawLines = Invoke-ActionWithSpinner {
@@ -8377,6 +8662,7 @@ function Invoke-WingetDashboard() {
                     Version = $ver
                     Available = $avail
                     Update = $updStr
+                    Status = ""
                 })
             }
         } else {
@@ -8418,6 +8704,98 @@ function Invoke-WingetDashboard() {
     $hoverRowIdx = -1
     $script:isDraggingWingetVScroll = $false
 
+    # --- [5.9.0] Winget Upgrade Helper (auto de-elevates user-scope packages on code -1978335107) ---
+    function Local:Invoke-WingetUpgradeSingle([string]$targetId, [scriptblock]$onTick = $null) {
+        $wgArgs = "upgrade --id=`"$targetId`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
+        $res = Run-And-LogCommand "winget" $wgArgs @(0) $onTick
+        # APPINSTALLER_CLI_ERROR_ADMIN_CONTEXT_ACTION_PROHIBITED (-1978335107 / 0x8A15007D)
+        # Delegate launch to explorer.exe via Shell.Application for a TRUE Medium-integrity non-elevated token with zero popup window.
+        if ($res -eq -1978335107 -and $isAdmin) {
+            Write-RightLog "INFO" (T "[i] Gói user-scope - tự động cập nhật ở quyền người dùng thường (ẩn)..." "[i] User-scope package - retrying via Explorer (non-elevated, hidden)...") $cCyan
+            $tmpBase = Join-Path $env:TEMP ("wcao_wg_" + [guid]::NewGuid().ToString("N"))
+            $cmdFile = "$tmpBase.cmd"
+            $outFile = "$tmpBase.log"
+            $exitFile = "$tmpBase.exit"
+            try {
+                $cmdBody = "@echo off`r`nchcp 65001 >nul`r`nwinget $wgArgs > `"$outFile`" 2>&1`r`necho %ERRORLEVEL% > `"$exitFile`"`r`n"
+                [System.IO.File]::WriteAllText($cmdFile, $cmdBody, $script:utf8NoBom)
+                if (-not (Invoke-ShellExecuteNonElevated "cmd.exe" "/d /c `"$cmdFile`"" 0)) {
+                    Write-RightLog "WARN" (T "Không tìm thấy tiến trình Explorer để chạy non-elevated." "Explorer shell not found for non-elevated retry.") $cYellow
+                    return $res
+                }
+                $script:isTaskRunning = $true
+                $script:stopRequested = $false
+                $script:lastTaskCancelled = $false
+                $waitDeadline = [DateTime]::Now.AddMinutes(10)
+                while ((-not (Test-Path -LiteralPath $exitFile)) -and ([DateTime]::Now -lt $waitDeadline)) {
+                    Process-ConsoleEvents
+                    if ($script:stopRequested) {
+                        $script:stopRequested = $false
+                        $script:lastTaskCancelled = $true
+                        return -1
+                    }
+                    if ($onTick) { try { & $onTick } catch {} }
+                    Start-Sleep -Milliseconds 80
+                }
+                if (Test-Path -LiteralPath $outFile) {
+                    $lines = @(Get-Content -LiteralPath $outFile -Encoding UTF8 -ErrorAction SilentlyContinue | Where-Object { $_ -and $_.Trim().Length -gt 0 })
+                    foreach ($ln in ($lines | Select-Object -Last 5)) {
+                        Write-RightLog "OUT" $ln.Trim() $cWhite
+                    }
+                }
+                if (Test-Path -LiteralPath $exitFile) {
+                    $rawExit = (Get-Content -LiteralPath $exitFile -Raw -ErrorAction SilentlyContinue).Trim()
+                    $parsedExit = 0
+                    if ([int]::TryParse($rawExit, [ref]$parsedExit)) {
+                        $res = $parsedExit
+                    }
+                }
+                if ($res -eq 0) {
+                    Write-RightLog "OUT" (T "THÀNH CÔNG (Mã lỗi 0, user-scope)" "SUCCESS (Code 0, user-scope)") $cGreen
+                } else {
+                    Write-RightLog "WARN" (T "KẾT THÚC (Mã lỗi: $res)" "FINISHED (Code: $res)") $cYellow
+                }
+            } catch {
+                Write-RightLog "ERR" (T "Lỗi thử lại non-elevated: $_" "Non-elevated retry error: $_") $cRed
+            } finally {
+                $script:isTaskRunning = $false
+                Remove-Item -LiteralPath $cmdFile, $outFile, $exitFile -Force -ErrorAction SilentlyContinue
+            }
+        }
+        return $res
+    }
+
+    $onWingetRowTick = {
+        $script:wingetSpinIdx++
+        Render-Dashboard
+    }
+
+    function Local:Invoke-WingetRunItem([string]$targetId, $app = $null) {
+        if ($app) {
+            $app.Status = "UPDATING"
+            $script:wingetSpinIdx = 0
+        }
+        $global:currentProgressMsg = $null
+        Render-Dashboard
+        $res = Invoke-WingetUpgradeSingle $targetId $(if ($app) { $onWingetRowTick } else { $null })
+        if ($res -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
+            if ($app) { $app.Status = "SKIP" }
+            Write-RightLog "WARN" (T "Đã dừng cập nhật: $targetId" "Cancelled update: $targetId") $cYellow
+            Render-Dashboard
+            return "CANCELLED"
+        }
+        if ($res -eq 0) {
+            if ($app) { $app.Status = "OK" }
+            Write-RightLog "WINGET" (T "Hoàn tất cập nhật: $targetId" "Finished updating: $targetId") $cGreen
+            Render-Dashboard
+            return "OK"
+        }
+        if ($app) { $app.Status = "FAIL" }
+        Write-RightLog "WARN" (T "Cập nhật thất bại: $targetId (Mã lỗi: $res)" "Update failed: $targetId (Code: $res)") $cYellow
+        Render-Dashboard
+        return "FAIL"
+    }
+
     # --- [5.9.1] Winget: Update All ---
     function Local:Invoke-UpgradeAllApps() {
         Write-DebugLog "&&" "[5.9.1] Invoking Winget Upgrade All Applications..."
@@ -8426,27 +8804,41 @@ function Invoke-WingetDashboard() {
         } else {
             Write-RightLog "WINGET" (T "Bắt đầu cập nhật toàn bộ $($script:wingetAppList.Count) ứng dụng..." "Updating all $($script:wingetAppList.Count) app(s)...") $cYellow
             $upCancelled = $false
+            $okCnt = 0
+            $failCnt = 0
+            $global:currentProgressMsg = $null
             Enter-BatchTask
             try {
-                foreach ($app in $script:wingetAppList) {
-                    Write-LeftConsoleProgress (T "Đang cập nhật $($app.Id)..." "Updating $($app.Id)...") $cYellow
-                    $upRes = Run-And-LogCommand "winget" "upgrade --id=`"$($app.Id)`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
-                    if ($upRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
-                        $upCancelled = $true
-                        Write-RightLog "WARN" (T "Đã dừng cập nhật tại: $($app.Id)" "Upgrade stopped at: $($app.Id)") $cYellow
-                        break
+                for ($idx = 0; $idx -lt $script:wingetAppList.Count; $idx++) {
+                    $app = $script:wingetAppList[$idx]
+                    if ($app.Status -eq "OK") { continue }
+                    $newV = $vertOffset
+                    if ($idx -lt $newV) { $newV = $idx }
+                    elseif ($idx -ge ($newV + 5)) { $newV = $idx - 4 }
+                    if ($newV -ne $vertOffset) {
+                        $vertOffset = $newV
+                        Set-Variable -Name vertOffset -Value $newV -Scope 1
                     }
-                    Write-RightLog "WINGET" (T "Hoàn tất: $($app.Id)" "Updated: $($app.Id)") $cGreen
+                    $status = Invoke-WingetRunItem $app.Id $app
+                    if ($status -eq "CANCELLED") {
+                        $upCancelled = $true
+                        break
+                    } elseif ($status -eq "OK") {
+                        $okCnt++
+                    } else {
+                        $failCnt++
+                    }
                 }
             } finally {
                 Exit-BatchTask
             }
             if ($upCancelled) {
                 Set-Activity "!" (T "Đã dừng cập nhật ứng dụng" "Stopped: Winget Upgrade") $cYellow
+            } elseif ($failCnt -gt 0) {
+                Set-Activity "!" (T "Xong: $okCnt OK, $failCnt lỗi" "Done: $okCnt OK, $failCnt failed") $cYellow
             } else {
                 Set-Activity "OK" (T "Cập nhật hoàn tất" "All updates finished") $cGreen
             }
-            Query-WingetUpdates
             Render-Dashboard
         }
     }
@@ -8511,9 +8903,11 @@ function Invoke-WingetDashboard() {
             Show-LeftBackButton $(if ($hoverControl -eq "BACK_BTN") { "HOVER" } else { "NORMAL" })
         }
 
-        # Line 0: Sliced Table Header
-        $hdrSlice = Get-HorizSlice $script:hdrRaw $horizOffset 38
-        $lineHdr = "$cLightCyan$hdrSlice$cReset"
+        # Line 0: Sliced Table Header + Pinned Status Column (31 + 1 + 6 = 38)
+        $isViHdr = ($global:selectedLang -eq "Vietnamese")
+        $hStatusTxt = $(if ($isViHdr) { "T.Thái" } else { "Status" }).PadRight(6)
+        $hdrSlice = Get-HorizSlice $script:hdrRaw $horizOffset $wingetTableViewW
+        $lineHdr = "$cLightCyan$hdrSlice $hStatusTxt$cReset"
 
         # Line 1: Separator
         $lineSep = "$cDim" + ("-" * 38) + "$cReset"
@@ -8529,14 +8923,29 @@ function Invoke-WingetDashboard() {
             $msg = (T " [OK] Tất cả ứng dụng đã mới nhất!" " [OK] All applications up-to-date!")
             $renderedRows += "$cLightGreen" + $msg.PadRight(38) + "$cReset"
         } else {
+            $spList = if ($global:spinnerChars -and $global:spinnerChars.Count -gt 0) { $global:spinnerChars } else { @('⠋','⠙','⠹','⠸','⠼','⠴','⠦','⠧','⠇','⠏') }
             for ($v = 0; $v -lt $visibleRowCount; $v++) {
                 $r = $v + $vertOffset
                 if ($r -lt $script:wingetAppList.Count) {
                     $app = $script:wingetAppList[$r]
                     $isHov = ($hoverControl -eq "APP_ID" -and $hoverRowIdx -eq $r)
                     $isFl  = ($flashIdx -eq $r)
-                    $rowStr = Format-WingetRowSlice $app.FullRow $app.IdStart $app.IdLen $horizOffset $isHov $isFl 38
-                    $renderedRows += $rowStr
+                    if ($app.Status -eq "UPDATING") {
+                        $spChar = $spList[$script:wingetSpinIdx % $spList.Count]
+                        $spinPre = "$cYellow[$spChar]$cReset "
+                        $rowSlice = Format-WingetRowSlice $app.FullRow $app.IdStart $app.IdLen $horizOffset $isHov $isFl 27
+                        $stCell = "$cYellow...   $cReset"
+                        $renderedRows += "$spinPre$rowSlice $stCell"
+                    } else {
+                        $rowSlice = Format-WingetRowSlice $app.FullRow $app.IdStart $app.IdLen $horizOffset $isHov $isFl $wingetTableViewW
+                        $stCell = switch ($app.Status) {
+                            "OK"    { "$cGreen[OK]  $cReset" }
+                            "FAIL"  { "$cRed[ERR] $cReset" }
+                            "SKIP"  { "$cYellow[--]  $cReset" }
+                            default { "      " }
+                        }
+                        $renderedRows += "$rowSlice $stCell"
+                    }
                 } else {
                     $renderedRows += (" " * 38)
                 }
@@ -8838,19 +9247,24 @@ function Invoke-WingetDashboard() {
                         if ($rIdx -lt $script:wingetAppList.Count) {
                             $app = $script:wingetAppList[$rIdx]
                             $colIdx = $posX - 2
+                            $isRowUpd = ($app.Status -eq "UPDATING")
+                            $rowViewW = if ($isRowUpd) { 27 } else { 31 }
+                            $adjCol = if ($isRowUpd) { $colIdx - 4 } else { $colIdx }
 
                             $len = $app.FullRow.Length
-                            $maxOffset = [math]::Max(0, $len - 38)
+                            $maxOffset = [math]::Max(0, $len - $rowViewW)
                             $off = [math]::Max(0, [math]::Min($maxOffset, $horizOffset))
                             $strIdx = -1
-                            if ($len -le 38) {
-                                if ($colIdx -lt $len) { $strIdx = $colIdx }
-                            } elseif ($off -eq 0) {
-                                if ($colIdx -lt 36) { $strIdx = $colIdx }
-                            } elseif ($off -ge $maxOffset) {
-                                if ($colIdx -ge 2) { $strIdx = ($len - 36) + ($colIdx - 2) }
-                            } else {
-                                if ($colIdx -ge 2 -and $colIdx -lt 36) { $strIdx = ($off + 2) + ($colIdx - 2) }
+                            if ($adjCol -ge 0 -and $adjCol -lt $rowViewW) {
+                                if ($len -le $rowViewW) {
+                                    if ($adjCol -lt $len) { $strIdx = $adjCol }
+                                } elseif ($off -eq 0) {
+                                    if ($adjCol -lt ($rowViewW - 2)) { $strIdx = $adjCol }
+                                } elseif ($off -ge $maxOffset) {
+                                    if ($adjCol -ge 2) { $strIdx = ($len - ($rowViewW - 2)) + ($adjCol - 2) }
+                                } else {
+                                    if ($adjCol -ge 2 -and $adjCol -lt ($rowViewW - 2)) { $strIdx = ($off + 2) + ($adjCol - 2) }
+                                }
                             }
 
                             if ($strIdx -ge $app.IdStart -and $strIdx -lt ($app.IdStart + $app.IdLen)) {
@@ -8990,9 +9404,10 @@ function Invoke-WingetDashboard() {
                     $ctrlDown = (($rec.KeyEvent.dwControlKeyState -band 0x0008) -ne 0 -or ($rec.KeyEvent.dwControlKeyState -band 0x0004) -ne 0)
 
                     if (-not $inlineInputOpen) {
-                        if ($uChar -eq '1') {
+                        $wKey = if ($uChar -in @('1','2','3')) { [string]$uChar } else { Get-KeyEventFallbackChar $rec.KeyEvent }
+                        if ($wKey -eq '1') {
                             Invoke-UpgradeAllApps
-                        } elseif ($uChar -eq '2') {
+                        } elseif ($wKey -eq '2') {
                             Write-RightLog "WINGET" (T "Nhập ID ứng dụng cần cập nhật (cách nhau bởi dấu cách nếu nhiều ID)..." "Enter App ID(s) to update (separated by space)...") $cWhite
                             $inlineInputOpen = $true
                             $inputBuffer = ""
@@ -9000,7 +9415,7 @@ function Invoke-WingetDashboard() {
                             $cursorVisible = $true
                             $lastBlinkTick = [Environment]::TickCount
                             Render-Dashboard
-                        } elseif ($uChar -eq '3') {
+                        } elseif ($wKey -eq '3') {
                             if (-not (Invoke-OpenInstallPackagesSubView)) { break }
                         } elseif ($vk -eq 0x1B) { # ESC
                             Write-RightLog "$" (T "Đã thoát Công cụ Winget" "Exited Winget Dashboard") $cDim
@@ -9020,26 +9435,42 @@ function Invoke-WingetDashboard() {
                             if ($inputBuffer.Trim()) {
                                 $idList = $inputBuffer.Trim() -split '\s+'
                                 $idCancelled = $false
-                                foreach ($rawTargetId in $idList) {
-                                    $targetId = ($rawTargetId -replace '["\r\n`]', '').Trim()
-                                    if (-not $targetId -or $targetId.StartsWith("-")) { continue }
-                                    Write-LeftConsoleProgress (T "Đang cập nhật $targetId..." "Updating $targetId...") $cYellow
-                                    # --- [5.9.2] Winget: Update by ID ---
-                                    Write-DebugLog "&&" "[5.9.2] Invoking Winget Upgrade by ID: $targetId"
-                                    $idRes = Run-And-LogCommand "winget" "upgrade --id=`"$targetId`" --exact --accept-source-agreements --accept-package-agreements --disable-interactivity"
-                                    if ($idRes -eq -1 -or $script:stopRequested -or $script:lastTaskCancelled) {
-                                        $idCancelled = $true
-                                        Write-RightLog "WARN" (T "Đã dừng cập nhật: $targetId" "Cancelled update: $targetId") $cYellow
-                                        break
+                                $inlineInputOpen = $false
+                                $inputBuffer = ""
+                                $global:currentProgressMsg = $null
+                                Enter-BatchTask
+                                try {
+                                    foreach ($rawTargetId in $idList) {
+                                        $targetId = ($rawTargetId -replace '["\r\n`]', '').Trim()
+                                        if (-not $targetId -or $targetId.StartsWith("-")) { continue }
+                                        $matchedApp = $null
+                                        $matchIdx = -1
+                                        for ($mi = 0; $mi -lt $script:wingetAppList.Count; $mi++) {
+                                            if ($script:wingetAppList[$mi].Id -ieq $targetId) {
+                                                $matchedApp = $script:wingetAppList[$mi]
+                                                $matchIdx = $mi
+                                                break
+                                            }
+                                        }
+                                        if ($matchedApp) {
+                                            if ($matchIdx -lt $vertOffset) { $vertOffset = $matchIdx }
+                                            elseif ($matchIdx -ge ($vertOffset + 5)) { $vertOffset = $matchIdx - 4 }
+                                        }
+                                        # --- [5.9.2] Winget: Update by ID ---
+                                        Write-DebugLog "&&" "[5.9.2] Invoking Winget Upgrade by ID: $targetId"
+                                        if ((Invoke-WingetRunItem $targetId $matchedApp) -eq "CANCELLED") {
+                                            $idCancelled = $true
+                                            break
+                                        }
                                     }
-                                    Write-RightLog "WINGET" (T "Hoàn tất cập nhật: $targetId" "Finished updating: $targetId") $cGreen
+                                } finally {
+                                    Exit-BatchTask
                                 }
                                 if ($idCancelled) {
                                     Set-Activity "!" (T "Đã dừng cập nhật" "Update stopped") $cYellow
                                 } else {
                                     Set-Activity "OK" (T "Cập nhật hoàn tất" "Updates finished") $cGreen
                                 }
-                                Query-WingetUpdates
                             }
                             $inlineInputOpen = $false
                             $inputBuffer = ""
@@ -9962,10 +10393,23 @@ if ($global:selectedLang -eq "Vietnamese") {
     Write-RightLog "OUT" "Please click options on the left to execute features" $cWhite
     Write-RightLog "OUT" "Please click [ Yes ] / [ No ] or [ ON ] / [ OFF ] to change status" $cYellow
 }
+try {
+    if ([ConsoleMouse]::SwitchOwnTerminalToEnglishIfVietnamese()) {
+        Write-RightLog "INFO" (T "[i] Đã tạm chuyển bàn phím cửa sổ này sang ENG để phím số hoạt động ổn định (tự khôi phục khi thoát)." "[i] Temporarily switched this terminal window to ENG for reliable number keys (restored on exit).") $cLightCyan
+    } elseif ($env:WT_SESSION) {
+        $kbPreload = (Get-ItemProperty -Path "HKCU:\Keyboard Layout\Preload" -ErrorAction SilentlyContinue).PSObject.Properties |
+            Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { [string]$_.Value }
+        if ($kbPreload -contains '0000042a') {
+            Write-RightLog "INFO" (T "[i] Mẹo: Nếu gõ phím số bị gạch chân/dính IME tiếng Việt trong Windows Terminal, nhấn Win+Space chuyển sang ENG." "[i] Tip: If number keys show underlined IME text in Windows Terminal, press Win+Space to switch to ENG.") $cLightCyan
+        }
+    }
+} catch {}
 # --- [8.3] Main Event Loop ---
 try {
 if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
+    try { [ConsoleMouse]::EnableConsoleVT() } catch {}
     $hInput = [ConsoleMouse]::GetStdHandle([ConsoleMouse]::STD_INPUT_HANDLE)
+    try { [ConsoleMouse]::FlushConsoleInputBuffer($hInput) | Out-Null } catch {}
     $records = New-Object ConsoleMouse+INPUT_RECORD[] 64
 
     $running = $true
@@ -10014,19 +10458,20 @@ if (([System.Management.Automation.PSTypeName]'ConsoleMouse').Type) {
                     continue
                 }
 
-                $ch = $rec.KeyEvent.UnicodeChar
-                if ($ch -ge '1' -and $ch -le '9') {
+                $ch = [string]$rec.KeyEvent.UnicodeChar
+                if ($ch -notmatch '^[1-9]$') {
+                    $ch = Get-KeyEventFallbackChar $rec.KeyEvent
+                }
+                if ($ch -match '^[1-9]$') {
+                    $digit = [int]$ch
                     if (Test-IsAnyTaskRunning) {
-                        Write-RightLog "#" (T "Phím [$ch] bị chặn: Tác vụ đang chạy" "Key [$ch] blocked: Task is running") $cYellow
+                        Write-RightLog "#" (T "Phím [$digit] bị chặn: Tác vụ đang chạy" "Key [$digit] blocked: Task is running") $cYellow
                         continue
                     }
                     $cat = $script:menuCatalog[$global:activeMenu]
-                    if ($cat) {
-                        $digit = [int][string]$ch
-                        if ($digit -ge 1 -and $digit -le $cat.Items.Count) {
-                            Invoke-MenuItem $cat.Items[$digit - 1]
-                            if ($script:pendingBreadcrumbNav) { break }
-                        }
+                    if ($cat -and $digit -le $cat.Items.Count) {
+                        Invoke-MenuItem $cat.Items[$digit - 1]
+                        if ($script:pendingBreadcrumbNav) { break }
                     }
                 }
             }
