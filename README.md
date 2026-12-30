@@ -6,6 +6,7 @@ Single-file, open-source Windows maintenance and optimization toolkit with an **
 
 
 **English:** [Key Highlights](#en-key-highlights) | [Features](#en-features) | [How to Use](#en-how-to-use) | [Disclaimer](#en-disclaimer)
+
 **Tiếng Việt:** [Điểm Nổi Bật](#vi-diem-noi-bat) | [Tính Năng Chính](#vi-tinh-nang-chinh) | [Cách Sử Dụng](#vi-cach-su-dung) | [Miễn Trừ Trách Nhiệm](#vi-mien-tru-trach-nhiem)
 
 ---
