@@ -4,9 +4,9 @@
 
 Single-file, open-source Windows maintenance and optimization toolkit with an **interactive interface** - no installation required.
 
-**🇻🇳 Tiếng Việt:** [Điểm Nổi Bật](#vi-diem-noi-bat) | [Tính Năng Chính](#vi-tinh-nang-chinh) | [Cách Sử Dụng](#vi-cach-su-dung) | [Miễn Trừ Trách Nhiệm](#vi-mien-tru-trach-nhiem)
 
-**🇬🇧 English:** [Key Highlights](#en-key-highlights) | [Features](#en-features) | [How to Use](#en-how-to-use) | [Disclaimer](#en-disclaimer)
+**English:** [Key Highlights](#en-key-highlights) | [Features](#en-features) | [How to Use](#en-how-to-use) | [Disclaimer](#en-disclaimer)
+**Tiếng Việt:** [Điểm Nổi Bật](#vi-diem-noi-bat) | [Tính Năng Chính](#vi-tinh-nang-chinh) | [Cách Sử Dụng](#vi-cach-su-dung) | [Miễn Trừ Trách Nhiệm](#vi-mien-tru-trach-nhiem)
 
 ---
 
@@ -65,7 +65,7 @@ Intended for personal Windows maintenance and learning. The author is **not resp
 
 ---
 
-# 🇻🇳 Tiếng Việt (Vietnamese)
+# Tiếng Việt
 
 Bộ công cụ mã nguồn mở dọn dẹp và tối ưu Windows gọn nhẹ trong **một tệp duy nhất**, có **giao diện tương tác** - không cần cài đặt.
 
