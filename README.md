@@ -1,6 +1,8 @@
 # 🚀 Windows Cleanup & Optimizer v6.3.5 (WCaO) <a href="https://github.com/SpaceheroVN/WCaO/releases/download/6.3.5/WCaO.bat"><img src="https://img.shields.io/badge/Download-brightgreen?style=flat&logo=download&logoColor=white" alt="Latest Release" width="85"></a>
 
-![Version](https://img.shields.io/badge/version-v6.3.5-blue?style=plastic) ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=plastic&logo=windows&logoColor=white) ![Language](https://img.shields.io/badge/language-Batch_%26_PowerShell-4D4D4D?style=plastic&logo=gnubash&logoColor=white) ![License](https://img.shields.io/badge/license-MIT-blue?style=plastic&logo=opensource&logoColor=white)
+[![Version](https://img.shields.io/badge/version-6.3.5-orange)](#)
+[![License](https://img.shields.io/badge/license-MIT-blue)](#)
+[![Platform](https://img.shields.io/badge/platform-Windows-0078D6)](#)
 
 Single-file, open-source Windows maintenance and optimization toolkit with an **interactive interface** - no installation required.
 
